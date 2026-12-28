@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Calendar, Copy, Check, ExternalLink, Rss, Download } from 'lucide-react';
 import { trackAddToCalendar } from '../utils/analytics';
 import { useModalFocus } from '../hooks/useModalFocus';
-import { isIsolatedPreview } from '../config/preview';
+import { isIsolatedPreview, previewNotice } from '../config/preview';
 
 interface SubscribeModalProps {
   isOpen: boolean;
@@ -43,6 +43,7 @@ const SubscribeModal: React.FC<SubscribeModalProps> = ({
   const sourcePage = window.location.pathname;
 
   const handleCopyUrl = async () => {
+    if (isIsolatedPreview) return previewNotice();
     try {
       await navigator.clipboard.writeText(subscribeUrl);
       setCopied(true);
@@ -56,6 +57,7 @@ const SubscribeModal: React.FC<SubscribeModalProps> = ({
   };
 
   const handleDownloadIcs = () => {
+    if (isIsolatedPreview) return previewNotice();
     trackAddToCalendar({
       sourcePage,
       pageType: 'calendar_subscribe_modal',
@@ -69,6 +71,7 @@ const SubscribeModal: React.FC<SubscribeModalProps> = ({
   };
 
   const handleSubscribeApple = () => {
+    if (isIsolatedPreview) return previewNotice();
     trackAddToCalendar({
       sourcePage,
       pageType: 'calendar_subscribe_modal',
@@ -89,6 +92,7 @@ const SubscribeModal: React.FC<SubscribeModalProps> = ({
   };
 
   const handleSubscribeGoogle = async () => {
+    if (isIsolatedPreview) return previewNotice();
     trackAddToCalendar({
       sourcePage,
       pageType: 'calendar_subscribe_modal',
@@ -114,6 +118,7 @@ const SubscribeModal: React.FC<SubscribeModalProps> = ({
   };
 
   const handleSubscribeOutlook = () => {
+    if (isIsolatedPreview) return previewNotice();
     trackAddToCalendar({
       sourcePage,
       pageType: 'calendar_subscribe_modal',

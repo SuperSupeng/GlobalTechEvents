@@ -28,12 +28,12 @@ const Footer: React.FC<FooterProps> = ({
       <div className="max-w-5xl mx-auto px-4 sm:px-6 relative z-[2]">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8 sm:gap-10 mb-12 sm:mb-20">
           <div className="md:col-span-2">
-            <div className="flex items-center gap-3 mb-6">
+            <a href="/" className="flex items-center gap-3 mb-6">
               <Logo size={32} />
               <span className="text-xl font-bold tracking-tight text-white font-sans">
                 GlobalTech<span className="text-primary-light">Events</span>
               </span>
-            </div>
+            </a>
             <p className="text-white/95 max-w-sm leading-relaxed font-sans text-sm sm:text-[15px]">
               One calendar for the major tech events the industry actually tracks. Subscribe once, or follow updates on WhatsApp.
             </p>
@@ -44,7 +44,7 @@ const Footer: React.FC<FooterProps> = ({
               <li><button onClick={onCalendarClick} className="hover:underline underline-offset-4 transition-colors">Calendar</button></li>
               <li><button onClick={onEventsClick} className="hover:underline underline-offset-4 transition-colors">Events Hub</button></li>
               <li><button onClick={onGuidesClick} className="hover:underline underline-offset-4 transition-colors">Guides</button></li>
-              <li><button onClick={onNewsletterClick} className="hover:underline underline-offset-4 transition-colors">Newsletter</button></li>
+              <li><button onClick={onNewsletterClick} className="hover:underline underline-offset-4 transition-colors">Join Newsletter</button></li>
             </ul>
           </div>
           <div>

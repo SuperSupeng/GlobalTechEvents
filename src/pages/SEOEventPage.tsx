@@ -1,3 +1,4 @@
+import { isIsolatedPreview, previewNotice } from '../config/preview';
 import React, { useEffect, useMemo } from 'react';
 import Logo from '../components/Logo';
 import { WHATSAPP_GROUP_URL } from '../config/constants';
@@ -77,13 +78,14 @@ const SEOEventPage: React.FC<SEOEventPageProps> = ({ page, onBackHome, onToast }
       title: page.seoTitle,
       description: page.metaDescription,
       keywords: [page.primaryKeyword, ...page.secondaryKeywords, ...page.topics].join(', '),
+      ogType: 'article',
       ogTitle: page.seoTitle,
       ogDescription: page.metaDescription,
       twitterCard: 'summary',
       canonicalUrl: `https://www.globaltechevents.xyz/events/${page.slug}`,
     });
 
-    injectSchema(JSON.stringify(buildSeoEventJsonLd(page)));
+    return injectSchema(JSON.stringify(buildSeoEventJsonLd(page)));
   }, [page]);
 
   useEffect(() => {
@@ -115,6 +117,7 @@ const SEOEventPage: React.FC<SEOEventPageProps> = ({ page, onBackHome, onToast }
   };
 
   const downloadCalendarFile = () => {
+    if (isIsolatedPreview) return previewNotice();
     trackCalendar('ics', 'Download .ics');
     if (isSeoCollection(page)) {
       const icsContent = buildSeoCollectionIcs(page);
@@ -157,7 +160,7 @@ const SEOEventPage: React.FC<SEOEventPageProps> = ({ page, onBackHome, onToast }
             GlobalTech<em>Events</em>
           </button>
           <nav className="site-nav" aria-label="Primary">
-            <a href="/">Calendar</a>
+            <a href="/#calendar">View Calendar</a>
             <a href="/events">Events</a>
             <a href="/guides">Guides</a>
             <a href="/resources">Resources</a>
@@ -167,7 +170,7 @@ const SEOEventPage: React.FC<SEOEventPageProps> = ({ page, onBackHome, onToast }
       <div className="page-scroll">
       <main className="page" id="content">
         <nav className="crumb" aria-label="Breadcrumb">
-          <a href="/">Calendar</a>
+          <a href="/#calendar">View Calendar</a>
           <span aria-hidden="true">/</span>
           <span aria-current="page">{page.eventName}</span>
         </nav>
@@ -314,11 +317,13 @@ const SEOEventPage: React.FC<SEOEventPageProps> = ({ page, onBackHome, onToast }
             <p>One calendar for the major tech events the industry actually tracks.</p>
           </div>
           <nav className="footer-nav" aria-label="Footer">
-            <a href="/">Calendar</a>
+            <a href="/#calendar">View Calendar</a>
             <a href="/events">Events</a>
             <a href="/guides">Guides</a>
             <a href="/resources">Resources</a>
             <a href={WHATSAPP_GROUP_URL} target="_blank" rel="noopener noreferrer">WhatsApp</a>
+            <a href="/events#submit-event-form">Submit Event</a>
+            <a href="/events#newsletter-form">Join Newsletter</a>
             <a href="/privacy">Privacy</a>
             <a href="/terms">Terms</a>
           </nav>

@@ -1,8 +1,10 @@
+import { isIsolatedPreview, previewNotice } from '../config/preview';
 import React, { useMemo, useState } from 'react';
 import { ArrowUpRight, Mail, Send, Sparkles } from 'lucide-react';
 import { submitEventSubmission, submitNewsletterSignup } from '../api/leadForms';
 import { ALL_SEO_EVENT_PAGES } from '../data/seoEventPages';
 import { evaluateGuidePublishGate, listGuides } from '../content/guides';
+import { eventsDirectorySchema, injectSchema } from '../utils/seo';
 import { EventRows } from '../components/EventRows';
 import { featuredGuides, groupEventGuides, LOCAL_DATE_NOTICE } from '../utils/eventSchedule';
 import { createEventSlug, trackCustomEvent, trackOutboundClick } from '../utils/analytics';
@@ -19,6 +21,8 @@ const inputClassName =
 
 const EventsHubPage: React.FC<EventsHubPageProps> = ({ onToast, now }) => {
   const { upcoming, undated, past, archiveTitle } = useMemo(() => groupEventGuides(ALL_SEO_EVENT_PAGES, now), [now]);
+  React.useEffect(() => injectSchema(JSON.stringify(eventsDirectorySchema([...upcoming, ...undated, ...past]))),
+    [upcoming, undated, past]);
   const picks = useMemo(() => featuredGuides(upcoming, now), [upcoming, now]);
   const guides = useMemo(() => listGuides().filter(guide => evaluateGuidePublishGate(guide).indexable), []);
   const [newsletterEmail, setNewsletterEmail] = useState('');
@@ -37,6 +41,7 @@ const EventsHubPage: React.FC<EventsHubPageProps> = ({ onToast, now }) => {
   const sourcePage = window.location.pathname;
 
   const handleWhatsAppClick = () => {
+    if (isIsolatedPreview) return previewNotice();
     trackOutboundClick({
       sourcePage,
       pageType: 'events_hub',
@@ -48,6 +53,7 @@ const EventsHubPage: React.FC<EventsHubPageProps> = ({ onToast, now }) => {
 
   const handleNewsletterSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isIsolatedPreview) return previewNotice();
     setNewsletterStatus('submitting');
     setNewsletterError('');
 
@@ -75,6 +81,7 @@ const EventsHubPage: React.FC<EventsHubPageProps> = ({ onToast, now }) => {
 
   const handleSubmitEvent = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isIsolatedPreview) return previewNotice();
     setSubmitStatus('submitting');
     setSubmitError('');
 
@@ -160,7 +167,7 @@ const EventsHubPage: React.FC<EventsHubPageProps> = ({ onToast, now }) => {
         </details>
 
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div id="newsletter-form" className="glass-panel p-6 sm:p-8">
+          <div id="newsletter-form" tabIndex={-1} className="glass-panel p-6 sm:p-8 target:ring-2 target:ring-primary">
             <p className="text-primary-light text-xs uppercase tracking-[0.2em] mb-3">Newsletter Signup</p>
             <h2 className="text-3xl font-serif italic mb-3">Get the weekly signal, not the noise.</h2>
             <p className="text-white/70 leading-relaxed mb-6">We’ll email a short weekly digest. No spam.</p>
@@ -181,7 +188,7 @@ const EventsHubPage: React.FC<EventsHubPageProps> = ({ onToast, now }) => {
             {newsletterStatus === 'error' && <p className="mt-4 text-sm text-red-300">{newsletterError}</p>}
           </div>
 
-          <div id="submit-event-form" className="glass-panel p-6 sm:p-8">
+          <div id="submit-event-form" tabIndex={-1} className="glass-panel p-6 sm:p-8 target:ring-2 target:ring-primary">
             <p className="text-primary-light text-xs uppercase tracking-[0.2em] mb-3">Submit Event</p>
             <h2 className="text-3xl font-serif italic mb-3">Add a conference we should track.</h2>
             <p className="text-white/70 leading-relaxed mb-6">We review every suggestion before it hits the calendar.</p>

@@ -5,7 +5,7 @@ import { ensureGuidesInExistingSitemap, indexableAuthorUrls, indexableGuideUrls,
 import { writeHubStaticPages } from './generate-hub-static.mjs';
 import { ensureShellsInExistingSitemap, indexableShellUrls, writeIndexableShells } from './generate-indexable-shells.mjs';
 import { indexableRecapUrls } from '../src/content/recaps/pages.ts';
-import { venueDay } from '../src/utils/eventSchedule.ts';
+import { venueSchedule } from '../src/utils/eventSchedule.ts';
 
 const SOURCE = path.resolve('src/data/seoEventPages.ts');
 const GENERATED_SOURCE = path.resolve('src/data/generatedSEOEventPages.json');
@@ -75,16 +75,6 @@ function truncate(value, maxLength = 155) {
   if (!text) return '';
   if (text.length <= maxLength) return text;
   return `${text.slice(0, maxLength - 1).trimEnd()}…`;
-}
-
-function formatDateRange(start, end) {
-  const fmt = new Intl.DateTimeFormat('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
-  return `${fmt.format(new Date(start))} - ${fmt.format(new Date(end))}`;
 }
 
 function readWhatsAppUrl() {
@@ -170,11 +160,11 @@ async function fetchEvents() {
 }
 
 function buildGenericPage(event, usedSlugs) {
-  const startDate = venueDay(event.start_time, event.timezone);
-  const endDate = venueDay(event.end_time, event.timezone);
-  if (!startDate || !endDate || endDate < startDate) {
+  const schedule = venueSchedule(event.start_time, event.end_time, event.timezone);
+  if (!schedule) {
     throw new Error(`SEO build stopped: invalid venue dates or timezone for ${event.id}. No files changed.`);
   }
+  const { startDate, endDate, faqDates } = schedule;
   const slug = buildUniqueSlug(slugify(event.title), usedSlugs, event.id.slice(0, 8));
   const location = event.location || {};
   const city = event.format === 'online' ? 'Online' : location.city || 'TBA';
@@ -212,7 +202,7 @@ function buildGenericPage(event, usedSlugs) {
     faq: [
       {
         q: `When is ${event.title}?`,
-        a: `${event.title} is scheduled for ${formatDateRange(event.start_time, event.end_time || event.start_time)}.`,
+        a: `${event.title} is scheduled for ${faqDates}.`,
       },
       {
         q: `Where is ${event.title} held?`,

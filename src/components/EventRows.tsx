@@ -25,13 +25,13 @@ export function EventRows({ items, compact = false }: { items: DatedGuide[]; com
   );
 }
 
-export function HomeLead({ items }: { items: DatedGuide[] }) {
+export function HomeLead({ items }: { items: { slug: string; name: string }[] }) {
   const mwc = items.find(item => item.slug === 'mwc-barcelona-2027');
   const stripe = items.find(item => item.slug === 'stripe-sessions-2027');
   return (
     <p className="home-lead">
       Updated for 2027. One free calendar that stays current{mwc && stripe && (
-        <>—from <a href={`/events/${mwc.slug}`}>{mwc.eventName}</a> to <a href={`/events/${stripe.slug}`}>{stripe.eventName}</a></>
+        <>—from <a href={`/events/${mwc.slug}`}>{mwc.name}</a> to <a href={`/events/${stripe.slug}`}>{stripe.name}</a></>
       )}.
     </p>
   );

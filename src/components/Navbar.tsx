@@ -3,6 +3,7 @@ import { Menu, X } from 'lucide-react';
 import Logo from './Logo';
 
 interface NavbarProps {
+  onHomeClick: () => void;
   onExploreClick: () => void;
   onResourcesClick: () => void;
   onSubmitClick: () => void;
@@ -11,6 +12,7 @@ interface NavbarProps {
 }
 
 const Navbar: React.FC<NavbarProps> = ({
+  onHomeClick,
   onExploreClick,
   onResourcesClick,
   onSubmitClick,
@@ -19,14 +21,10 @@ const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const scrollToTop = () => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-
   return (
     <nav className="relative z-50 shrink-0 px-4 sm:px-6 py-4 sm:py-6">
       <div className="max-w-7xl mx-auto flex items-center justify-between px-4 sm:px-8 py-3 sm:py-4 glass-panel !rounded-full relative">
-        <button onClick={scrollToTop} className="flex items-center gap-3 hover:opacity-80 transition-opacity group">
+        <button onClick={onHomeClick} className="flex items-center gap-3 hover:opacity-80 transition-opacity group">
           <Logo size={32} className="group-hover:scale-110 transition-transform duration-300" />
           <span className="text-xl font-bold tracking-tight text-white font-sans">
             GlobalTech<span className="text-primary-light">Events</span>

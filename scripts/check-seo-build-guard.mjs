@@ -16,6 +16,7 @@ try {
   for (const [label, rows, range, expected] of [
     ['empty', [], '*/0', /empty, partial or uncounted/],
     ['truncated', [row], '0-0/2', /empty, partial or uncounted/],
+    ['inverted times', [{ ...row, start_time: row.end_time, end_time: row.start_time }], '0-0/1', /invalid venue dates/],
     ['missing history', [row], '0-0/1', /[1-9]\d* missing existing slugs/],
   ]) {
     const test = `

@@ -1,3 +1,4 @@
+import { isIsolatedPreview, previewNotice } from '../config/preview';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { TechEvent } from '../types';
@@ -81,6 +82,7 @@ const EventDetail: React.FC<EventDetailProps> = ({ event, onClose, onToast }) =>
   const placeLabel = !city ? country : !country || city.toLowerCase() === country.toLowerCase() ? city : `${city}, ${country}`;
 
   const handleAddToCalendar = (type: 'google' | 'apple' | 'outlook' | 'ics') => {
+    if (isIsolatedPreview) return previewNotice();
     trackAddToCalendar({
       sourcePage: window.location.pathname,
       pageType: 'event_detail_modal',
@@ -115,6 +117,7 @@ const EventDetail: React.FC<EventDetailProps> = ({ event, onClose, onToast }) =>
   };
 
   const handleCopyLink = async () => {
+    if (isIsolatedPreview) return previewNotice();
     try {
       await navigator.clipboard.writeText(event.links.officialSite);
       if (onToast) {
@@ -126,6 +129,7 @@ const EventDetail: React.FC<EventDetailProps> = ({ event, onClose, onToast }) =>
   };
 
   const handleOfficialWebsiteClick = () => {
+    if (isIsolatedPreview) return previewNotice();
     trackOutboundClick({
       sourcePage: window.location.pathname,
       pageType: 'event_detail_modal',

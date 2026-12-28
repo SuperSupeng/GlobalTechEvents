@@ -8,7 +8,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { EventRows, HomeLead } from '../src/components/EventRows.tsx';
 import { groupEventGuides, featuredGuides, statusLabel, LOCAL_DATE_NOTICE } from '../src/utils/eventSchedule.ts';
-import { getHomeSEO } from '../src/utils/seo.ts';
+import { eventsDirectorySchema, getHomeSEO } from '../src/utils/seo.ts';
 import {
   AGENT_HANDOFF_DESCRIPTION,
   AGENT_HANDOFF_PROMPT,
@@ -140,29 +140,7 @@ export function renderEventsHub({ upcoming, past, undated, archiveTitle }, guide
     )
     .join('');
   const eventLinks = (items) => renderToStaticMarkup(createElement(EventRows, { items })).replaceAll('</li>', '</li>\n');
-  const itemList = {
-    '@context': 'https://schema.org',
-    '@type': 'CollectionPage',
-    name: 'Tech events directory',
-    url: canonical,
-    description:
-      'Directory of major tech event guides on GlobalTechEvents. Each guide links dates and location; confirm registration on the official site.',
-    isPartOf: {
-      '@type': 'WebSite',
-      name: 'GlobalTechEvents',
-      url: `${SITE_URL}/`,
-    },
-    mainEntity: {
-      '@type': 'ItemList',
-      numberOfItems: events.length,
-      itemListElement: events.map((event, index) => ({
-        '@type': 'ListItem',
-        position: index + 1,
-        name: event.eventName,
-        url: `${SITE_URL}/events/${event.slug}`,
-      })),
-    },
-  };
+  const itemList = eventsDirectorySchema(events);
   const whatsapp = readWhatsAppUrl();
 
   return `<!doctype html>
@@ -253,7 +231,7 @@ export function renderHomeShell(guides, pages = loadEventPages(), now = Date.now
       <main id="gte-home-shell" style="max-width:860px;margin:0 auto;padding:48px 20px 80px;font-family:Inter,system-ui,sans-serif;line-height:1.7;">
         <p style="letter-spacing:.14em;text-transform:uppercase;font-size:12px;margin:0 0 12px;">GlobalTechEvents</p>
         <h1 style="font-size:40px;line-height:1.15;margin:0 0 16px;">The 2027 global tech events calendar — subscribe once</h1>
-        ${renderToStaticMarkup(createElement(HomeLead, { items: upcoming }))}
+        ${renderToStaticMarkup(createElement(HomeLead, { items: picks }))}
         <nav aria-label="Primary">
           <ul>
             <li><a href="/api/calendar">Subscribe to the 2027 calendar</a> · Free · Auto-updates</li>

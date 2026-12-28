@@ -118,6 +118,40 @@ function eventShellMiddleware(root) {
 export function eventShell404Plugin(outDir = 'dist') {
   return {
     name: 'event-shell-404',
+    // A refresh of /events#... serves the static directory (fragments never
+    // reach the server). Mount the existing SPA only for its two form targets.
+    writeBundle: {
+      order: 'post',
+      sequential: true,
+      handler({ dir }) {
+        const file = path.join(dir, 'events/index.html');
+        const home = fs.readFileSync(path.join(dir, 'index.html'), 'utf8');
+        const entry = home.match(/<script type="module"[^>]* src="(\/assets\/[^"]+\.js)"/)?.[1];
+        const css = home.match(/<link rel="stylesheet"[^>]* href="(\/assets\/[^"]+\.css)"/)?.[1];
+        if (!entry || !css) throw Error('Missing directory form entry assets');
+        const boot = `<script>
+          function mountDirectoryForm() {
+            if (!['#submit-event-form', '#newsletter-form'].includes(location.hash)) return;
+            window.removeEventListener('hashchange', mountDirectoryForm);
+            const style = document.createElement('link');
+            style.rel = 'stylesheet';
+            style.href = '${css}';
+            style.onload = () => {
+              document.head.querySelector('style')?.remove();
+              document.head.querySelector('script[type="application/ld+json"]')?.remove();
+              const root = document.createElement('div');
+              root.id = 'root';
+              document.body.replaceChildren(root);
+              import('${entry}');
+            };
+            document.head.append(style);
+          }
+          window.addEventListener('hashchange', mountDirectoryForm);
+          mountDirectoryForm();
+        </script>`;
+        fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('</body>', boot + '</body>'));
+      },
+    },
     configureServer(server) {
       server.middlewares.use(eventShellMiddleware(path.resolve('public')));
     },

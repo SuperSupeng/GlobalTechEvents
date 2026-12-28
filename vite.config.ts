@@ -11,7 +11,14 @@ const preview = process.env.VITE_GTE_ISOLATED_PREVIEW === '1'
 const outDir = preview ? 'dist-preview' : 'dist'
 
 export default defineConfig({
-  plugins: [react(), eventShell404Plugin(outDir), preview && isolatedPreviewPlugin()],
+  plugins: [
+    react(preview ? { jsxImportSource: 'gte-preview' } : {}),
+    eventShell404Plugin(outDir),
+    preview && isolatedPreviewPlugin(),
+  ],
+  resolve: {
+    alias: preview ? { 'gte-preview/jsx-runtime': path.resolve(root, 'src/config/preview-jsx.ts') } : {},
+  },
   define: {
     'import.meta.env.VITE_GTE_ISOLATED_PREVIEW': JSON.stringify(preview ? '1' : '0'),
     ...(preview && {

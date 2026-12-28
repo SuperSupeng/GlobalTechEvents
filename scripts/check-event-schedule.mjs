@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import 'tsx/esm';
-import { classifyEvent, featuredGuides, groupEventGuides, guideStatus, selectActiveEvents, venueDay } from '../src/utils/eventSchedule.ts';
+import { classifyEvent, featuredGuides, groupEventGuides, guideStatus, selectActiveEvents, venueDay, venueSchedule } from '../src/utils/eventSchedule.ts';
 const { EventRows } = await import('../src/components/EventRows.tsx');
 const { readEventPage } = await import('../src/api/events.ts');
 const { renderEventsHub, renderHomeShell, renderLlmsTxt } = await import('./generate-hub-static.mjs');
@@ -89,3 +89,41 @@ assert.equal(featuredGuides([changed, { ...nrf, endDate: '' }, { ...mwc, status:
 assert.doesNotMatch(renderHomeShell([], [changed, { ...mwc, status: 'postponed' }], now), /href="\/events\//);
 assert.doesNotMatch(renderHomeShell([], pages, Date.parse('2027-03-06T00:00:00Z')), /mwc-barcelona-2027/);
 console.log('PASS 7 | changed, missing, postponed or expired editorial picks fail closed, no stale lead links');
+
+const inverted = { ...timed, startTime: '2027-03-01T18:00:00Z', endTime: '2027-03-01T09:00:00Z' };
+for (const at of [now, Date.parse('2027-03-01T12:00:00Z'), Date.parse('2027-03-02T00:00:00Z')]) {
+  assert.equal(classifyEvent(inverted, at), 'unverified');
+  assert.equal(selectActiveEvents([inverted], at, true).length, 0);
+}
+assert.equal(venueSchedule(inverted.startTime, inverted.endTime, 'UTC'), null);
+console.log('PASS 8 | same-day inversion 18:00Z → 09:00Z always unverified, no Featured or generated guide');
+
+for (const [slug, timezone, endDate] of [
+  ['mwc-barcelona-2027', 'Europe/Madrid', '2027-03-05'],
+  ['stripe-sessions-2027', 'America/Los_Angeles', '2027-05-07'],
+]) {
+  for (const change of [{ timezone, endDate }, { timezone: 'UTC' }, { status: 'postponed' }, { status: 'ended' }]) {
+    const edited = pages.map(p => p.slug === slug ? { ...p, ...change } : p);
+    assert.ok(!featuredGuides(edited, now).some(p => p.slug === slug));
+    assert.ok(!renderHomeShell([], edited, now).includes('/events/' + slug));
+    if (change.endDate) assert.ok(groupEventGuides(edited, now).upcoming.some(p => p.slug === slug));
+  }
+}
+console.log('PASS 9 | changed dates with valid zone, conflicting zone, postponed or expired MWC / Stripe removed from Featured and fixed HomeLead');
+
+const ny = venueSchedule('2027-01-11T02:00:00Z', '2027-01-13T02:00:00Z', 'America/New_York');
+assert.deepEqual(ny, { startDate: '2027-01-10', endDate: '2027-01-12', faqDates: 'January 10, 2027 - January 12, 2027' });
+const dubaiDates = venueSchedule('2027-04-20T22:00:00Z', '2027-04-21T21:00:00Z', 'Asia/Dubai');
+assert.equal(dubaiDates.faqDates, 'April 21, 2027 - April 22, 2027');
+console.log('PASS 10 | venue FAQ New York Jan 10–12 and Dubai Apr 21–22 match local dates across UTC boundaries');
+
+const active = { ...timed, status: 'live', startTime: '2027-01-12T20:00:00-05:00', endTime: '2027-01-12T21:00:00-05:00' };
+const rejects = [
+  inverted, { ...active, endTime: '2027-01-12T20:59:59-05:00' },
+  ...[{ status: 'unverified' }, { status: 'tbd' }, { status: 'ended' }, { status: null },
+    { timezone: '' }, { timezone: 'Nowhere/Unknown' }, { startTime: '2027-02-01' }, { endTime: null },
+    { tags: [] }, { tags: 'NotFeatured' }, { isAllDay: true }].map(fields => ({ ...timed, ...fields })),
+];
+assert.deepEqual(selectActiveEvents([...rejects, timed, active], now, true), [active, timed]);
+assert.deepEqual(selectActiveEvents([active], now + 1, true), []);
+console.log('PASS 11 | normal Featured accepts only valid live/upcoming instants, zone and exact Featured tag; inclusive end, excluded at +1ms');

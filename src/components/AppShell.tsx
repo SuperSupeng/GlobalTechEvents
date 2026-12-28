@@ -4,6 +4,7 @@ import Navbar from './Navbar';
 interface AppShellProps {
   children: React.ReactNode;
   background?: React.ReactNode;
+  onHomeClick: () => void;
   onExploreClick: () => void;
   onResourcesClick: () => void;
   onSubmitClick: () => void;
@@ -14,6 +15,7 @@ interface AppShellProps {
 const AppShell: React.FC<AppShellProps> = ({
   children,
   background,
+  onHomeClick,
   onExploreClick,
   onResourcesClick,
   onSubmitClick,
@@ -24,6 +26,7 @@ const AppShell: React.FC<AppShellProps> = ({
     <div className="relative flex h-dvh min-h-0 flex-col overflow-hidden">
       {background}
       <Navbar
+        onHomeClick={onHomeClick}
         onExploreClick={onExploreClick}
         onResourcesClick={onResourcesClick}
         onSubmitClick={onSubmitClick}

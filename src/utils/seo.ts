@@ -1,10 +1,11 @@
-import { HOME_CANONICAL_HREF } from '../seo/shellCanonicals.ts';
+import { HOME_CANONICAL_HREF, SITE_ORIGIN } from '../seo/shellCanonicals.ts';
 import type { TechEvent } from '../types';
 
 interface SEOMetadata {
   title: string;
   description: string;
   keywords: string;
+  ogType?: 'article' | 'website';
   ogTitle: string;
   ogDescription: string;
   ogImage?: string;
@@ -100,7 +101,7 @@ export function updateMetaTags(metadata: SEOMetadata) {
   updateOrCreateMetaTag('property', 'og:title', metadata.ogTitle);
   updateOrCreateMetaTag('property', 'og:description', metadata.ogDescription);
   updateOrCreateMetaTag('property', 'og:url', metadata.canonicalUrl);
-  updateOrCreateMetaTag('property', 'og:type', 'website');
+  updateOrCreateMetaTag('property', 'og:type', metadata.ogType ?? 'website');
   
   if (metadata.ogImage) {
     updateOrCreateMetaTag('property', 'og:image', metadata.ogImage);
@@ -216,4 +217,34 @@ export function injectSchema(schemaJson: string) {
   script.type = 'application/ld+json';
   script.text = schemaJson;
   document.head.appendChild(script);
+  return () => {
+    script.remove();
+    if (oldSchema) document.head.appendChild(oldSchema);
+  };
+}
+
+export function eventsDirectorySchema(events: { slug: string; eventName: string }[]) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    name: 'Tech events directory',
+    url: `${SITE_ORIGIN}/events`,
+    description:
+      'Directory of major tech event guides on GlobalTechEvents. Each guide links dates and location; confirm registration on the official site.',
+    isPartOf: {
+      '@type': 'WebSite',
+      name: 'GlobalTechEvents',
+      url: `${SITE_ORIGIN}/`,
+    },
+    mainEntity: {
+      '@type': 'ItemList',
+      numberOfItems: events.length,
+      itemListElement: events.map((event, index) => ({
+        '@type': 'ListItem',
+        position: index + 1,
+        name: event.eventName,
+        url: `${SITE_ORIGIN}/events/${event.slug}`,
+      })),
+    },
+  };
 }

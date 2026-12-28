@@ -1,13 +1,13 @@
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Loader2, MessageCircle, Rss } from 'lucide-react';
 import { TechEvent, ViewMode } from './types';
 import { useEvents, useLocations } from './hooks/useEvents';
-import { isIsolatedPreview } from './config/preview';
+import { isIsolatedPreview, isPreviewDestination, previewNotice } from './config/preview';
 import { EventRows, HomeLead } from './components/EventRows';
 import './components/eventRows.css';
-import { groupEventGuides, selectActiveEvents } from './utils/eventSchedule';
+import { featuredGuides, groupEventGuides, selectActiveEvents } from './utils/eventSchedule';
 import Calendar from './components/Calendar';
 import WeekView from './components/WeekView';
 import ListView from './components/ListView';
@@ -58,16 +58,21 @@ const App: React.FC = () => {
   const [showSubscribeModal, setShowSubscribeModal] = useState(false);
 
   const { toasts, removeToast, success } = useToast();
-  const calendarRef = useRef<HTMLDivElement>(null);
+  const [destination, setDestination] = useState(() => ({ hash: location.hash }));
 
-  const scrollToCalendar = () => {
-    calendarRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    setViewMode('month');
-  };
+  React.useLayoutEffect(() => {
+    const target = destination.hash && document.getElementById(destination.hash.slice(1));
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+    document.getElementById('app-scroll')?.scrollTo(0, 0);
+    if (target) {
+      target.scrollIntoView({ behavior: 'instant', block: 'start' });
+      target.focus({ preventScroll: true });
+    }
+  }, [destination]);
 
   const applyRoute = (pathname: string) => {
-    window.scrollTo(0, 0);
-    document.getElementById('app-scroll')?.scrollTo(0, 0);
+    setDestination({ hash: location.hash });
+    if (location.hash === '#calendar') setViewMode('month');
     setShowSubscribeModal(false);
     setSelectedEvent(null);
     const next = resolveAppRoute(pathname);
@@ -78,8 +83,8 @@ const App: React.FC = () => {
   };
 
   const navigateToPath = (pathname: string, title?: string) => {
-    applyRoute(pathname);
-    window.history.pushState({}, '', pathname);
+    if (location.pathname + location.hash !== pathname) window.history.pushState({}, '', pathname);
+    applyRoute(location.pathname);
     if (title) document.title = title;
   };
 
@@ -95,10 +100,9 @@ const App: React.FC = () => {
     navigateToPath('/', getHomeSEO().title);
   };
 
-  const navigateToHomeAndScrollToCalendar = () => {
-    if (currentPage === 'home') scrollToCalendar();
-    else navigateToHome();
-  };
+  const navigateToHomeAndScrollToCalendar = () => navigateToPath('/#calendar');
+  const navigateToSubmit = () => navigateToPath('/events#submit-event-form');
+  const navigateToNewsletter = () => navigateToPath('/events#newsletter-form');
 
   const navigateToResources = () => {
     navigateToPath('/resources', 'Resources for tracking major tech events | GlobalTechEvents');
@@ -113,7 +117,9 @@ const App: React.FC = () => {
   };
 
   const navigateToHref = (href: string) => {
+    if (isIsolatedPreview && !isPreviewDestination(href)) return previewNotice();
     if (!href.startsWith('/')) {
+      if (isIsolatedPreview) return previewNotice();
       window.open(href, '_blank', 'noopener,noreferrer');
       return;
     }
@@ -126,7 +132,7 @@ const App: React.FC = () => {
       navigateToHomeAndScrollToCalendar();
       return;
     }
-    navigateToPath(path);
+    navigateToPath(href);
   };
 
   const applyExploreChip = (term: string) => {
@@ -142,6 +148,7 @@ const App: React.FC = () => {
   };
 
   const openWhatsApp = (ctaLabel: string, pageType: string) => {
+    if (isIsolatedPreview) return previewNotice();
     trackOutboundClick({
       sourcePage: window.location.pathname,
       pageType,
@@ -186,6 +193,7 @@ const App: React.FC = () => {
   );
 
   const upcoming = useMemo(() => groupEventGuides(ALL_SEO_EVENT_PAGES, now).upcoming, [now]);
+  const picks = useMemo(() => featuredGuides(upcoming, now), [upcoming, now]);
 
   React.useEffect(() => {
     const previous = history.scrollRestoration;
@@ -196,9 +204,10 @@ const App: React.FC = () => {
       const link = event.target instanceof Element && event.target.closest('a[href]');
       if (!(link instanceof HTMLAnchorElement) || link.target || link.hasAttribute('download')) return;
       const url = new URL(link.href);
-      if (url.origin !== location.origin || url.hash || url.search || resolveAppRoute(url.pathname).page === 'notFound') return;
+      if (url.hash && !['#calendar', '#submit-event-form', '#newsletter-form'].includes(url.hash)) return;
+      if (url.origin !== location.origin || url.search || resolveAppRoute(url.pathname).page === 'notFound') return;
       event.preventDefault();
-      navigateToPath(url.pathname);
+      navigateToPath(url.pathname + url.hash);
     };
     window.addEventListener('popstate', handlePopState);
     document.addEventListener('click', handleLink);
@@ -245,9 +254,10 @@ const App: React.FC = () => {
   }
 
   const shellNav = {
+    onHomeClick: navigateToHome,
     onExploreClick: navigateToHomeAndScrollToCalendar,
     onResourcesClick: navigateToResources,
-    onSubmitClick: navigateToEventsHub,
+    onSubmitClick: navigateToSubmit,
     onEventsHubClick: navigateToEventsHub,
     onGuidesClick: navigateToGuides,
   };
@@ -268,8 +278,8 @@ const App: React.FC = () => {
           onCalendarClick={navigateToHomeAndScrollToCalendar}
           onEventsClick={navigateToEventsHub}
           onGuidesClick={navigateToGuides}
-          onNewsletterClick={navigateToEventsHub}
-          onSubmitClick={navigateToEventsHub}
+          onNewsletterClick={navigateToNewsletter}
+          onSubmitClick={navigateToSubmit}
           onWhatsAppClick={() => openWhatsApp('Footer WhatsApp', 'for_agents')}
           onPrivacyClick={navigateToPrivacy}
           onTermsClick={navigateToTerms}
@@ -287,8 +297,8 @@ const App: React.FC = () => {
           onCalendarClick={navigateToHomeAndScrollToCalendar}
           onEventsClick={navigateToEventsHub}
           onGuidesClick={navigateToGuides}
-          onNewsletterClick={navigateToEventsHub}
-          onSubmitClick={navigateToEventsHub}
+          onNewsletterClick={navigateToNewsletter}
+          onSubmitClick={navigateToSubmit}
           onWhatsAppClick={() => openWhatsApp('Footer WhatsApp', 'events_hub')}
           onPrivacyClick={navigateToPrivacy}
           onTermsClick={navigateToTerms}
@@ -318,8 +328,8 @@ const App: React.FC = () => {
           onCalendarClick={navigateToHomeAndScrollToCalendar}
           onEventsClick={navigateToEventsHub}
           onGuidesClick={navigateToGuides}
-          onNewsletterClick={navigateToEventsHub}
-          onSubmitClick={navigateToEventsHub}
+          onNewsletterClick={navigateToNewsletter}
+          onSubmitClick={navigateToSubmit}
           onWhatsAppClick={() =>
             openWhatsApp(
               'Footer WhatsApp',
@@ -337,7 +347,6 @@ const App: React.FC = () => {
   return (
     <AppShell
       {...shellNav}
-      onExploreClick={scrollToCalendar}
       background={<div className="calendar-sky" aria-hidden="true" />}
     >
       <main className="relative z-10">
@@ -349,7 +358,7 @@ const App: React.FC = () => {
             <h1 className="hero-title font-serif">
               The 2027 global tech events calendar — <em>subscribe once</em>
             </h1>
-            <HomeLead items={upcoming} />
+            <HomeLead items={picks} />
             <div className="hero-actions">
               <button onClick={() => setShowSubscribeModal(true)} className="btn-primary">
                 <Rss size={16} /> Subscribe to the 2027 calendar
@@ -371,7 +380,7 @@ const App: React.FC = () => {
           </div>
         </section>
 
-        <div ref={calendarRef} className="relative z-20 content-section !mt-0 !pt-8 scroll-mt-4 max-w-7xl mx-auto px-4 sm:px-6 pb-32 sm:pb-40">
+        <div id="calendar" tabIndex={-1} className="relative z-20 content-section !mt-0 !pt-8 scroll-mt-4 max-w-7xl mx-auto px-4 sm:px-6 pb-32 sm:pb-40">
           {!searchQuery && !tagFilter && locationFilter === 'all' && formatFilter === 'all' && (
             <FeaturedEvents events={filteredEvents} now={now} preview={isIsolatedPreview} onEventClick={setSelectedEvent} />
           )}
@@ -489,11 +498,11 @@ const App: React.FC = () => {
       </main>
 
       <Footer
-        onCalendarClick={scrollToCalendar}
+        onCalendarClick={navigateToHomeAndScrollToCalendar}
         onEventsClick={navigateToEventsHub}
         onGuidesClick={navigateToGuides}
-        onNewsletterClick={navigateToEventsHub}
-        onSubmitClick={navigateToEventsHub}
+        onNewsletterClick={navigateToNewsletter}
+        onSubmitClick={navigateToSubmit}
         onWhatsAppClick={() => openWhatsApp('Footer WhatsApp', 'home')}
         onPrivacyClick={navigateToPrivacy}
         onTermsClick={navigateToTerms}

@@ -24,10 +24,11 @@ export function classifyEvent(event: Schedule, now: number): 'live' | 'upcoming'
   const status = event.status?.trim().toLowerCase();
   if (status === 'tbd' || status === 'postponed') return 'tbd';
   const end = instant(event.endTime);
-  if (status === 'ended' || end < now) return 'ended';
   const start = instant(event.startTime);
+  if (end < start) return 'unverified';
+  if (status === 'ended' || end < now) return 'ended';
   if ((status !== 'upcoming' && status !== 'live') || !Number.isFinite(start)
-      || !Number.isFinite(end) || end < start || !event.timezone?.trim()) return 'unverified';
+      || !Number.isFinite(end) || !event.timezone?.trim()) return 'unverified';
   try {
     new Intl.DateTimeFormat('en', { timeZone: event.timezone });
   } catch {
@@ -40,7 +41,7 @@ export function selectActiveEvents(events: TechEvent[], now: number, featuredOnl
   return events.flatMap((event) => {
     const status = classifyEvent(event, now);
     if (status !== 'live' && status !== 'upcoming') return [];
-    if (featuredOnly && (event.isAllDay || !event.tags?.includes('Featured'))) return [];
+    if (featuredOnly && (event.isAllDay || !Array.isArray(event.tags) || !event.tags.includes('Featured'))) return [];
     return [{ ...event, status } satisfies TechEvent];
   }).sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime));
 }
@@ -85,6 +86,20 @@ export function venueDay(time: number | string, zone: string) {
   } catch {
     return null;
   }
+}
+
+// Validate the actual instants before projecting them onto calendar dates.
+// The FAQ and the guide must always print the same venue-local dates.
+export function venueSchedule(start: string, end: string, zone: string) {
+  if (instant(end) < instant(start)) return null;
+  const startDate = venueDay(start, zone);
+  const endDate = venueDay(end, zone);
+  if (!startDate || !endDate || endDate < startDate) return null;
+  const fmt = new Intl.DateTimeFormat('en-US', {
+    year: 'numeric', month: 'long', day: 'numeric', timeZone: zone,
+  });
+  const faqDates = `${fmt.format(instant(start))} - ${fmt.format(instant(end))}`;
+  return { startDate, endDate, faqDates };
 }
 
 // Printed dates include the entire final day in the venue's time zone.

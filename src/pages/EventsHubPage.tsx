@@ -2,19 +2,24 @@ import React, { useMemo, useState } from 'react';
 import { ArrowUpRight, Mail, Send, Sparkles } from 'lucide-react';
 import { submitEventSubmission, submitNewsletterSignup } from '../api/leadForms';
 import { ALL_SEO_EVENT_PAGES } from '../data/seoEventPages';
+import { evaluateGuidePublishGate, listGuides } from '../content/guides';
+import { featuredGuides, formatGuideDates, groupEventGuides, LOCAL_DATE_NOTICE } from '../utils/eventSchedule';
 import { createEventSlug, trackCustomEvent, trackOutboundClick } from '../utils/analytics';
 import CopyAgentPromptButton from '../components/CopyAgentPromptButton';
 import { WHATSAPP_GROUP_URL } from '../config/constants';
 
 interface EventsHubPageProps {
   onToast?: (message: string) => void;
+  now: number;
 }
 
 const inputClassName =
   'w-full rounded-2xl bg-white/5 border border-white/10 px-4 py-3 text-white placeholder:text-white/35 focus:outline-none focus:border-primary/60';
 
-const EventsHubPage: React.FC<EventsHubPageProps> = ({ onToast }) => {
-  const featuredEvents = useMemo(() => ALL_SEO_EVENT_PAGES, []);
+const EventsHubPage: React.FC<EventsHubPageProps> = ({ onToast, now }) => {
+  const { upcoming, undated, past, archiveTitle } = useMemo(() => groupEventGuides(ALL_SEO_EVENT_PAGES, now), [now]);
+  const picks = useMemo(() => featuredGuides(upcoming, now), [upcoming, now]);
+  const guides = useMemo(() => listGuides().filter(guide => evaluateGuidePublishGate(guide).indexable), []);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [newsletterStatus, setNewsletterStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle');
   const [newsletterError, setNewsletterError] = useState('');
@@ -104,54 +109,26 @@ const EventsHubPage: React.FC<EventsHubPageProps> = ({ onToast }) => {
   return (
     <div className="min-h-full bg-[#030303] text-white pt-8 sm:pt-10 pb-20">
       <main className="max-w-6xl mx-auto px-4 sm:px-6">
-        <section className="mb-12 glass-panel p-8 sm:p-10">
-          <p className="text-primary-light text-xs uppercase tracking-[0.2em] mb-3">Events Hub</p>
-          <h1 className="text-4xl sm:text-5xl font-serif italic mb-4 leading-tight">Browse major tech events worldwide—then subscribe, submit a miss, or join WhatsApp.</h1>
-          <p className="text-white/75 text-lg leading-relaxed max-w-3xl mb-8">
-            Guides for the events on our calendar. Register on the official site; save dates here.
-          </p>
-          <div className="flex flex-col sm:flex-row gap-3">
-            <button onClick={handleWhatsAppClick} className="btn-primary inline-flex items-center justify-center gap-2">
-              Join WhatsApp <ArrowUpRight size={18} />
-            </button>
-            <a href="#submit-event-form" className="btn-secondary inline-flex items-center justify-center gap-2">
-              Submit Event <Send size={18} />
-            </a>
-            <a href="#newsletter-form" className="btn-secondary inline-flex items-center justify-center gap-2">
-              Join Newsletter <Mail size={18} />
-            </a>
-          </div>
-        </section>
-
-        <section className="mb-12 glass-panel p-6 sm:p-8" aria-label="Agent handoff">
-          <p className="text-primary-light text-xs uppercase tracking-[0.2em] mb-3">For agents</p>
-          <h2 className="text-2xl sm:text-3xl font-serif italic mb-3">Ask ChatGPT, Claude, or Cursor</h2>
-          <p className="text-white/75 leading-relaxed max-w-3xl mb-5">
-            Copy a prompt that fetches the live catalog. The catalog is public. No API key.
-          </p>
-          <div className="flex flex-col sm:flex-row sm:flex-wrap gap-3 min-w-0">
-            <CopyAgentPromptButton className="btn-primary inline-flex max-w-full items-center justify-center whitespace-normal text-center" />
-            <a href="/for-agents" className="btn-secondary inline-flex max-w-full items-center justify-center whitespace-normal text-center">
-              Open handoff page
-            </a>
-          </div>
-        </section>
-
         <section className="mb-12">
-          <div className="flex items-center gap-2 mb-5 text-white/70 uppercase tracking-[0.2em] text-xs">
-            <Sparkles size={14} /> {featuredEvents.length} Event Guides
-          </div>
+          <p className="flex items-center gap-2 text-primary-light text-xs uppercase tracking-[0.2em] mb-3">
+            <Sparkles size={14} /> Events directory
+          </p>
+          <h1 className="text-4xl sm:text-5xl font-serif italic mb-4 leading-tight">Upcoming 2027 events</h1>
+          <p className="text-white/75 leading-relaxed mb-8">{LOCAL_DATE_NOTICE}</p>
+          {!upcoming.length && <p>No upcoming dates listed.</p>}
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {featuredEvents.map((eventItem) => (
+            {upcoming.map((eventItem) => (
               <article key={eventItem.slug} className="glass-panel p-5 flex flex-col gap-4">
                 <div>
+                  <span className="inline-block rounded-full bg-emerald-400/10 text-emerald-300 text-xs px-3 py-1 mb-3">Upcoming</span>
+                  <p className="text-primary-light text-sm mb-2">{formatGuideDates(eventItem.startDate, eventItem.endDate)}</p>
                   <p className="text-white/45 text-xs uppercase tracking-[0.18em] mb-2">
                     {eventItem.city} · {eventItem.format}
                   </p>
                   <h2 className="text-xl font-semibold text-white mb-2">{eventItem.eventName}</h2>
                   <p className="text-white/65 text-sm leading-relaxed">{eventItem.metaDescription}</p>
                 </div>
-                <div className="mt-auto flex flex-col sm:flex-row gap-3">
+                <div className="mt-auto flex flex-col gap-3">
                   <a
                     href={`/events/${eventItem.slug}`}
                     className="btn-primary inline-flex items-center justify-center gap-2"
@@ -178,6 +155,50 @@ const EventsHubPage: React.FC<EventsHubPageProps> = ({ onToast }) => {
             ))}
           </div>
         </section>
+
+        {picks.length > 0 && (
+          <section className="mb-10">
+            <h2 className="text-3xl font-serif italic mb-4">Start here</h2>
+            <div className="flex flex-wrap gap-x-6 gap-y-3">
+              {picks.map(pick => <a key={pick.slug} href={`/events/${pick.slug}`} className="text-primary-light underline">{pick.name}</a>)}
+            </div>
+          </section>
+        )}
+        {undated.map(item => (
+          <p key={item.slug} className="mb-3">TBD · <a href={`/events/${item.slug}`} className="underline">{item.eventName}</a></p>
+        ))}
+        <section className="mb-10 flex flex-col sm:flex-row sm:flex-wrap gap-3">
+          <button onClick={handleWhatsAppClick} className="btn-primary inline-flex items-center justify-center gap-2">
+            Join WhatsApp <ArrowUpRight size={18} />
+          </button>
+          <a href="#submit-event-form" className="btn-secondary inline-flex items-center justify-center gap-2">
+            Submit Event <Send size={18} />
+          </a>
+          <a href="#newsletter-form" className="btn-secondary inline-flex items-center justify-center gap-2">
+            Join Newsletter <Mail size={18} />
+          </a>
+        </section>
+        <section className="mb-10 glass-panel p-6 flex flex-wrap items-center gap-4" aria-label="Agent handoff">
+          <h2 className="text-2xl font-serif italic">For agents</h2>
+          <CopyAgentPromptButton className="btn-secondary" />
+          <a href="/for-agents" className="underline">Open handoff page</a>
+        </section>
+        <details className="mb-12 glass-panel p-6">
+          <summary className="text-2xl font-serif italic cursor-pointer">{archiveTitle} ({past.length})</summary>
+          <ul className="divide-y divide-white/10 mt-4">
+            {past.map(item => (
+              <li key={item.slug} className="flex flex-wrap gap-3 py-3 items-center">
+                <span className="text-xs rounded-full px-3 py-1 bg-white/10">Ended</span>
+                <a href={`/events/${item.slug}`} className="text-primary-light underline">{item.eventName}</a>
+                <span className="text-sm text-white/70">{formatGuideDates(item.startDate, item.endDate)}</span>
+              </li>
+            ))}
+          </ul>
+          <h3 className="text-xl mt-6 mb-3">2026 conference guides</h3>
+          {guides.map(guide => (
+            <a key={guide.slug} className="block underline mb-2" href={`/guides/${guide.slug}`}>{guide.title}</a>
+          ))}
+        </details>
 
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div id="newsletter-form" className="glass-panel p-6 sm:p-8">

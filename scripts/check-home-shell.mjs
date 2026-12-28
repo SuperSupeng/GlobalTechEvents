@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { renderHomeShell } from './generate-hub-static.mjs';
+import { getHomeSEO } from '../src/utils/seo.ts';
+import { classifyEvent, featuredGuides, groupEventGuides, selectActiveEvents } from '../src/utils/eventSchedule.ts';
 
 const guides = [
   { slug: 'best-ai-conferences-2026', title: 'Best AI conferences 2026' },
@@ -9,12 +11,14 @@ const guides = [
 function assertCrawlableShell(html, label) {
   assert.match(
     html,
-    /<h1[^>]*>The 2026 global tech events calendar — subscribe once<\/h1>/,
+    /<h1[^>]*>The 2027 global tech events calendar — subscribe once<\/h1>/,
     `${label} must keep the home H1 in the HTML`,
   );
-  for (const href of ['/events', '/guides', '/resources', '/for-agents', '/events/openai-devday-2026']) {
+  for (const href of ['/api/calendar', '/events', '/guides', '/resources', '/for-agents', '/events/mwc-barcelona-2027', '/events/stripe-sessions-2027']) {
     assert.ok(html.includes(`href="${href}"`), `${label} must keep href="${href}" in the HTML`);
   }
+  assert.doesNotMatch(html, /href="\/events\/[^"]*-2026"/);
+  assert.match(html, /Subscribe to the 2027 calendar[\s\S]*Free · Auto-updates[\s\S]*Browse all upcoming 2027 events[\s\S]*Copy an agent prompt/);
 }
 
 function assertHiddenBeforeParseWhenScripting(html, label) {
@@ -51,8 +55,44 @@ assert.ok(
 );
 
 const indexHtml = fs.readFileSync('index.html', 'utf8');
+const home = getHomeSEO();
+assert.ok(indexHtml.includes(`<title>${home.title}</title>`));
+assert.ok(indexHtml.includes(`<meta name="description" content="${home.description}"`));
 assertCrawlableShell(indexHtml, 'index.html');
 assertHiddenBeforeParseWhenScripting(indexHtml, 'index.html');
 assertOtherRoutesStillStripShell(indexHtml, 'index.html');
 
 console.log('home shell: crawlable HTML, hidden before JS paint, stripped off /');
+
+// Isolated fixtures. Never turn the guide calendar days into synthetic DB rows.
+const now = Date.parse('2027-01-01T12:00:00Z');
+const future = { id: 'future', status: 'upcoming', startTime: '2027-01-01T08:00:00-05:00', endTime: '2027-01-01T10:00:00-05:00', timezone: 'America/New_York', tags: ['Featured'] };
+const live = { ...future, id: 'live', startTime: '2027-01-01T06:00:00-05:00' };
+const stale = { ...live, endTime: '2027-01-01T06:59:59-05:00' };
+const cases = [
+  [live, 'live'], [future, 'upcoming'], [stale, 'ended'],
+  [{ ...future, status: 'TBD' }, 'tbd'], [{ ...future, status: 'postponed' }, 'tbd'],
+  [{ ...future, timezone: '' }, 'unverified'], [{ ...future, timezone: 'Unknown' }, 'unverified'],
+  [{ ...future, status: undefined }, 'unverified'], [{ ...future, status: 'unverified' }, 'unverified'],
+  [{ ...future, startTime: '2027-01-01' }, 'unverified'], [{ ...future, endTime: null }, 'unverified'],
+];
+for (const [event, status] of cases) assert.equal(classifyEvent(event, now), status);
+assert.equal(classifyEvent(future, Date.parse(future.endTime)), 'live');
+assert.equal(classifyEvent(future, Date.parse(future.endTime) + 1), 'ended');
+const rows = cases.map(([event]) => event).reverse();
+assert.deepEqual(selectActiveEvents(rows, now).map(row => row.id), ['live', 'future']);
+assert.deepEqual(selectActiveEvents([...rows, { ...future, isAllDay: true }, { ...future, tags: [] }], now, true).map(row => row.id), ['live', 'future']);
+console.log('synthetic schedule: live first, upcoming next, stale upcoming → ended, TBD/postponed → tbd, invalid/missing timezone, status or time → unverified, Featured → tagged live + future only');
+
+const pages = JSON.parse(fs.readFileSync('src/data/generatedSEOEventPages.json', 'utf8'));
+const slugs = items => items.map(item => item.slug);
+const picks = ['nrf-2027', 'mwc-barcelona-2027', 'token2049-dubai-2027', 'stripe-sessions-2027'];
+assert.deepEqual(slugs(featuredGuides(pages, now)), picks);
+assert.deepEqual(slugs(featuredGuides(pages, Date.parse('2027-01-13T04:59:59Z'))), picks);
+assert.deepEqual(slugs(featuredGuides(pages, Date.parse('2027-01-13T05:00:00Z'))), picks.slice(1));
+assert.deepEqual(slugs(featuredGuides(pages.map(p => p.slug === 'nrf-2027' ? { ...p, endDate: '' } : p), now)), picks.slice(1));
+const { upcoming, past } = groupEventGuides(pages, now);
+assert.deepEqual(slugs(upcoming).filter(slug => picks.includes(slug)), picks);
+assert.ok(past.every(item => item.endDate < '2027-01-01'));
+assert.ok(upcoming.every((item, index) => !index || item.startDate >= upcoming[index - 1].startDate));
+console.log('catalog: 4 approved date ranges in order, local end-date cutoff and UTC archive checked');

@@ -4,6 +4,8 @@ import { INDEXABLE_SHELLS } from '../src/content/shells/registry.ts';
 import { writeSpaRouteShells } from './spa-route-shells.mjs';
 import { loadAuthors, loadGuides } from './generate-guide-static.mjs';
 import { evaluateGuidePublishGate } from '../src/content/guides/publishGate.ts';
+import { featuredGuides, formatGuideDates, groupEventGuides, LOCAL_DATE_NOTICE } from '../src/utils/eventSchedule.ts';
+import { getHomeSEO } from '../src/utils/seo.ts';
 import {
   AGENT_HANDOFF_DESCRIPTION,
   AGENT_HANDOFF_PROMPT,
@@ -51,12 +53,7 @@ function loadEventPages() {
   if (!Array.isArray(pages)) return [];
   return pages
     .filter((page) => page && /^[a-z0-9-]+$/i.test(String(page.slug || '')))
-    .map((page) => ({ ...page, slug: String(page.slug).toLowerCase() }))
-    .sort((a, b) => {
-      const byDate = String(a.startDate || '').localeCompare(String(b.startDate || ''));
-      if (byDate !== 0) return byDate;
-      return String(a.eventName || '').localeCompare(String(b.eventName || ''));
-    });
+    .map((page) => ({ ...page, slug: String(page.slug).toLowerCase() }));
 }
 
 function liveGuides(guides) {
@@ -127,20 +124,25 @@ const HUB_CSS = `
       .status { color: #86efac; font-size: 14px; }
 `;
 
-function renderEventsHub(events, guides) {
+function renderEventsHub({ upcoming, past, undated, archiveTitle }, guides, now) {
   const canonical = `${SITE_URL}/events`;
+  const events = [...upcoming, ...undated, ...past];
+  const startLinks = featuredGuides(upcoming, now).map((guide) =>
+    `<a href="/events/${guide.slug}">${escapeHtml(guide.name)}</a>`,
+  ).join('');
   const guideLinks = guides
     .map(
       (guide) =>
         `<li><a href="/guides/${escapeHtml(guide.slug)}">${escapeHtml(guide.title)}</a></li>`,
     )
     .join('');
-  const eventLinks = events
+  const eventLinks = (pages, status) => pages
     .map((event) => {
-      const when = formatDay(event.startDate);
+      const when = status === 'Upcoming' ? formatGuideDates(event.startDate, event.endDate)
+        : status === 'Ended' ? formatDay(event.startDate) : '';
       const where = placeLabel(event);
       const meta = [when, where].filter(Boolean).join(' · ');
-      return `        <li><a href="/events/${escapeHtml(event.slug)}">${escapeHtml(event.eventName)}</a>${meta ? ` — ${escapeHtml(meta)}` : ''}</li>`;
+      return `        <li><span class="badge">${status}</span> <a href="/events/${escapeHtml(event.slug)}">${escapeHtml(event.eventName)}</a> <span class="meta">${escapeHtml(meta)}</span></li>`;
     })
     .join('\n');
   const itemList = {
@@ -184,6 +186,18 @@ function renderEventsHub(events, guides) {
     <meta property="og:site_name" content="GlobalTechEvents" />
     <script type="application/ld+json">${jsonForScript(itemList)}</script>
     <style>${HUB_CSS}
+      .links { list-style: none; padding: 0; }
+      .links li { padding: 8px 0; border-bottom: 1px solid #ffffff12; }
+      .badge { display: inline-block; font-size: 12px; padding: 2px 10px; margin-right: 6px; border-radius: 20px; background: #ffffff10; }
+      .upcoming .badge { color: #86efac; background: #86efac16; }
+      .meta { color: #ffffffbf; margin-left: 10px; font-size: 14px; }
+      .start { display: flex; flex-wrap: wrap; gap: 8px 20px; }
+      summary { cursor: pointer; font-size: 24px; font-weight: 700; }
+      @media (max-width: 540px) {
+        h1 { font-size: 32px; }
+        .links a { font-weight: 600; }
+        .meta { display: block; margin: 4px 0 0; }
+      }
     </style>
   </head>
   <body>
@@ -191,7 +205,11 @@ function renderEventsHub(events, guides) {
     <main class="wrap">
       <p class="eyebrow">Events directory</p>
       <h1>Tech events directory</h1>
-      <p>Guides for the major tech conferences on the GlobalTechEvents calendar. Open an event for dates and location, then confirm registration on the official site.</p>
+      <p>${escapeHtml(LOCAL_DATE_NOTICE)}</p>
+      <h2>Upcoming 2027 events</h2>
+      ${upcoming.length ? `<ul class="links upcoming">\n${eventLinks(upcoming, 'Upcoming')}\n      </ul>` : '<p>No upcoming dates listed.</p>'}
+${startLinks ? `      <h2>Start here</h2><div class="start">${startLinks}</div>` : ''}
+${undated.length ? `      <h2>Dates to be confirmed</h2><ul class="links">${eventLinks(undated, 'TBD')}</ul>` : ''}
       <aside class="card" aria-label="Agent handoff">
         <p class="eyebrow">For agents</p>
         <h2>Ask ChatGPT, Claude, or Cursor</h2>
@@ -202,19 +220,19 @@ function renderEventsHub(events, guides) {
           <span id="events-copy-status" class="status" role="status"></span>
         </div>
       </aside>
-      <h2>Start here</h2>
+      <details>
+        <summary>${escapeHtml(archiveTitle)} (${past.length})</summary>
+        <ul class="links">
+${eventLinks(past, 'Ended')}
+        </ul>
+        <h3>2026 conference guides</h3>
+        <ul class="links">${guideLinks}</ul>
+      </details>
       <ul class="links">
         <li><a href="/">Event calendar</a></li>
         <li><a href="/guides">Guides</a></li>
-        ${guideLinks}
         <li><a href="/resources">Resources</a></li>
       </ul>
-      <h2>Event guides</h2>
-      ${
-        eventLinks
-          ? `<ul class="links">\n${eventLinks}\n      </ul>`
-          : '<p>Event guides will appear here as they are published.</p>'
-      }
       <footer>
         <a href="/privacy">Privacy</a>
         ·
@@ -226,7 +244,10 @@ function renderEventsHub(events, guides) {
 </html>`;
 }
 
-export function renderHomeShell(guides) {
+export function renderHomeShell(guides, picks = featuredGuides(loadEventPages(), Date.now())) {
+  const cards = picks.map((pick) =>
+    `<li><a href="/events/${pick.slug}">${escapeHtml(pick.name)}</a> — ${pick.status} · ${pick.dates} (${pick.label}) · ${pick.place} · ${escapeHtml(pick.venue)}</li>`,
+  ).join('');
   const guideLinks = guides
     .map(
       (guide) =>
@@ -238,17 +259,24 @@ export function renderHomeShell(guides) {
       <noscript><style>#gte-home-shell{display:block !important}</style></noscript>
       <main id="gte-home-shell" style="max-width:860px;margin:0 auto;padding:48px 20px 80px;font-family:Inter,system-ui,sans-serif;line-height:1.7;">
         <p style="letter-spacing:.14em;text-transform:uppercase;font-size:12px;margin:0 0 12px;">GlobalTechEvents</p>
-        <h1 style="font-size:40px;line-height:1.15;margin:0 0 16px;">The 2026 global tech events calendar — subscribe once</h1>
-        <p style="margin:0 0 20px;">A 2026 industry conference calendar. Subscribe once, in one click, and keep major tech events on your calendar, including <a href="/events/openai-devday-2026">OpenAI DevDay 2026</a> and <a href="/events/aws-reinvent-2026">AWS re:Invent 2026 dates, tickets and planning guide</a>.</p>
+        <h1 style="font-size:40px;line-height:1.15;margin:0 0 16px;">The 2027 global tech events calendar — subscribe once</h1>
+        <p style="margin:0 0 20px;">Updated for 2027. One free calendar that stays current—from <a href="/events/mwc-barcelona-2027">MWC Barcelona 2027</a> to <a href="/events/stripe-sessions-2027">Stripe Sessions 2027</a>.</p>
         <nav aria-label="Primary">
           <ul>
-            <li><a href="/events">Events directory</a></li>
+            <li><a href="/api/calendar">Subscribe to the 2027 calendar</a> · Free · Auto-updates</li>
+            <li><a href="/events">Browse all upcoming 2027 events</a></li>
             <li><a href="/for-agents">Copy an agent prompt</a></li>
+          </ul>
+        </nav>
+        ${cards ? `<h2>Featured 2027 conferences</h2><ul>${cards}</ul>` : ''}
+        <nav aria-label="Guides and resources">
+          <ul>
             <li><a href="/guides">Guides</a></li>
             ${guideLinks}
             <li><a href="/resources">Resources</a></li>
           </ul>
         </nav>
+        <footer>© 2027 GlobalTechEvents</footer>
       </main>
       <script>
         if (location.pathname !== '/' && location.pathname !== '') {
@@ -286,11 +314,12 @@ function markdownLabel(value) {
     .trim();
 }
 
-function renderLlmsTxt(events, guides) {
+function renderLlmsTxt({ upcoming, past, undated, archiveTitle }, guides) {
+  const home = getHomeSEO();
   const lines = [
     '# GlobalTechEvents',
     '',
-    '> Unified calendar of globally known major tech events, with an events directory and evergreen conference guides.',
+    `> ${home.description}`,
     '',
     'GlobalTechEvents publishes English pages for the home calendar, the events directory, and conference guides. Confirm dates and registration on the organizer site.',
     '',
@@ -298,7 +327,7 @@ function renderLlmsTxt(events, guides) {
     '',
     '## Hubs',
     '',
-    `- [Home calendar](${SITE_URL}/): Global tech events calendar 2026 — subscribe once.`,
+    `- [Home calendar](${SITE_URL}/): ${home.title}.`,
     `- [Events directory](${SITE_URL}/events): Index of crawlable event guides.`,
     `- [Guides](${SITE_URL}/guides): Evergreen compare and best-of guides.`,
     `- [For agents](${SITE_URL}/for-agents): Humans can copy a prompt on this page for ChatGPT, Claude, or Cursor that fetches the live catalog.`,
@@ -306,32 +335,11 @@ function renderLlmsTxt(events, guides) {
       (shell) => `- [${markdownLabel(shell.h1)}](${SITE_URL}${shell.path}): ${shell.metaDescription}`,
     ),
     '',
-    '## Guides',
-    '',
   ];
 
-  if (guides.length === 0) {
-    lines.push('No published guide is live yet. The guides index is still the index of this section.');
-  } else {
-    for (const guide of guides) {
-      const blurb = String(guide.description || guide.title || '')
-        .replace(/\s+/g, ' ')
-        .trim();
-      lines.push(`- [${markdownLabel(guide.title)}](${SITE_URL}/guides/${guide.slug}): ${blurb}`);
-    }
-  }
-
-  lines.push(
-    '',
-    '## Event guides',
-    '',
-    'Each item below is a crawlable event guide. The events directory and the sitemap list the same set.',
-    '',
-  );
-
-  if (events.length === 0) {
-    lines.push('No event guides are generated yet.');
-  } else {
+  for (const [heading, events] of [['Upcoming 2027 events', upcoming], ['Dates to be confirmed', undated], [archiveTitle, past]]) {
+    if (!events.length) continue;
+    lines.push(`## ${heading}`, '');
     for (const event of events) {
       const when = formatDay(event.startDate);
       const where = placeLabel(event);
@@ -340,6 +348,13 @@ function renderLlmsTxt(events, guides) {
         `- [${markdownLabel(event.eventName)}](${SITE_URL}/events/${event.slug}): ${detail || 'Event guide.'}`,
       );
     }
+    lines.push('');
+  }
+
+  lines.push('## Guides', '');
+  for (const guide of guides) {
+    const blurb = String(guide.description || guide.title || '').replace(/\s+/g, ' ').trim();
+    lines.push(`- [${markdownLabel(guide.title)}](${SITE_URL}/guides/${guide.slug}): ${blurb}`);
   }
 
   const authors = loadAuthors();
@@ -489,7 +504,7 @@ function assertForAgentsHtml(html) {
   if (!/<h1>Copy a prompt for the live event catalog<\/h1>/.test(html)) {
     throw new Error('For-agents shell is missing its unique H1.');
   }
-  if (html.includes('The 2026 global tech events calendar — subscribe once')) {
+  if (/The \d{4} global tech events calendar — subscribe once/.test(html)) {
     throw new Error('For-agents shell still contains the homepage H1.');
   }
   if (!html.includes('>Copy prompt<')) {
@@ -526,13 +541,16 @@ function ensureForAgentsInSitemap() {
 
 export function writeHubStaticPages() {
   const events = loadEventPages();
+  const now = Date.now();
+  const groups = groupEventGuides(events, now);
   const guides = liveGuides(loadGuides());
-  if (!renderHomeShell(guides).includes('href="/for-agents"')) {
+  const home = renderHomeShell(guides, featuredGuides(events, now));
+  if (!home.includes('href="/for-agents"')) {
     throw new Error('Home shell is missing the /for-agents link.');
   }
   fs.mkdirSync(EVENTS_DIR, { recursive: true });
 
-  const eventsHtml = renderEventsHub(events, guides);
+  const eventsHtml = renderEventsHub(groups, guides, now);
   assertEnglish('public/events/index.html', eventsHtml);
   if (!/<h1>[^<]+<\/h1>/.test(eventsHtml)) {
     throw new Error('Events hub shell is missing a text H1.');
@@ -551,10 +569,10 @@ export function writeHubStaticPages() {
   assertForAgentsHtml(forAgentsHtml);
   fs.writeFileSync(path.join(forAgentsDir, 'index.html'), forAgentsHtml);
 
-  upsertHomeShell(renderHomeShell(guides));
+  upsertHomeShell(home);
   writeSpaRouteShells();
 
-  const llms = renderLlmsTxt(events, guides);
+  const llms = renderLlmsTxt(groups, guides);
   assertEnglish('public/llms.txt', llms);
   if (!llms.includes(`${SITE_URL}/events`) || !llms.includes(`${SITE_URL}/guides`)) {
     throw new Error('llms.txt is missing hub links.');

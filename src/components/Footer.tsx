@@ -56,7 +56,7 @@ const Footer: React.FC<FooterProps> = ({
           </div>
         </div>
         <div className="flex flex-col items-center justify-center gap-3 pt-6 sm:pt-10 border-t border-white/10 text-white/90 text-xs sm:text-sm font-sans text-center">
-          <p>© 2026 GlobalTechEvents. Indexing the future of technology.</p>
+          <p>© 2027 GlobalTechEvents. Indexing the future of technology.</p>
           <div className="flex items-center gap-4 text-white text-xs">
             <button onClick={onPrivacyClick} className="hover:underline underline-offset-4 transition-colors">Privacy Policy</button>
             <span>·</span>

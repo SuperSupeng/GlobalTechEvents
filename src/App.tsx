@@ -1,9 +1,12 @@
 import React, { useState, useMemo, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShaderGradientCanvas, ShaderGradient } from 'shadergradient';
-import { Zap, ChevronDown, Loader2, MessageCircle, Rss } from 'lucide-react';
+import { ChevronDown, Loader2, MessageCircle, Rss } from 'lucide-react';
 import { TechEvent, ViewMode } from './types';
 import { useEvents, useLocations } from './hooks/useEvents';
+import { isCatalogPreview } from './api/events';
+import { selectActiveEvents } from './utils/eventSchedule';
 import Calendar from './components/Calendar';
 import WeekView from './components/WeekView';
 import ListView from './components/ListView';
@@ -160,7 +163,25 @@ const App: React.FC = () => {
 
   const { data: allLocations = [] } = useLocations();
 
-  const filteredEvents = useMemo(() => events, [events]);
+  // React Query can serve cached rows across a start or end boundary.
+  const [now, setNow] = useState(Date.now);
+  React.useEffect(() => {
+    const time = Date.now();
+    const transitions = events.flatMap(event => [Date.parse(event.startTime), Date.parse(event.endTime) + 1]);
+    const nextHour = time + 3_600_000 - time % 3_600_000;
+    const next = Math.min(nextHour, ...transitions.filter(value => value > time));
+    const refresh = () => setNow(Date.now());
+    const timer = window.setTimeout(refresh, next - time);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [events, now]);
+  const filteredEvents = useMemo(
+    () => selectActiveEvents(events, now, tagFilter === 'Featured'),
+    [events, now, tagFilter],
+  );
 
   React.useEffect(() => {
     const handlePopState = () => {
@@ -255,7 +276,7 @@ const App: React.FC = () => {
   if (currentPage === 'eventsHub') {
     return (
       <AppShell {...shellNav}>
-        <EventsHubPage onToast={success} />
+        <EventsHubPage onToast={success} now={now} />
         <Footer
           onCalendarClick={navigateToHomeAndScrollToCalendar}
           onEventsClick={navigateToEventsHub}
@@ -329,13 +350,13 @@ const App: React.FC = () => {
             urlString="https://www.shadergradient.co/customize?animate=on&axesHelper=off&bgColor1=%23000000&bgColor2=%23000000&brightness=1.55&cAzimuthAngle=180&cDistance=3.6&cPolarAngle=90&cameraZoom=1&color1=%23ff7a18&color2=%23ffd8a8&color3=%23f2e7ff&destination=onCanvas&embedMode=off&envPreset=city&format=gif&fov=45&frameRate=24&gizmoHelper=hide&grain=on&lightType=3d&pixelDensity=0.9&positionX=-1.4&positionY=0&positionZ=0&range=disabled&rangeEnd=40&rangeStart=0&reflection=0.1&rotationX=0&rotationY=10&rotationZ=50&shader=defaults&type=plane&uAmplitude=1&uDensity=1.3&uFrequency=5.5&uSpeed=0.28&uStrength=4&uTime=0&wireframe=false"
           />
         </ShaderGradientCanvas>
-        <div className="absolute inset-0 bg-black/15 pointer-events-none" style={{ touchAction: 'none' }} />
+        <div className="absolute inset-0 bg-black/45 pointer-events-none" style={{ touchAction: 'none' }} />
       </div>
       }
     >
       <main className="relative z-10">
-        <section className="flex min-h-[calc(100dvh-7.5rem)] sm:min-h-[calc(100dvh-9rem)] items-center justify-center px-4 sm:px-6 py-10 sm:py-14 relative z-10 w-full">
-          <div className="text-center max-w-4xl mx-auto w-full px-4">
+        <section className="flex flex-col min-h-[calc(100dvh-7.5rem)] sm:min-h-[calc(100dvh-9rem)] items-center justify-center px-4 sm:px-6 py-8 relative z-10 w-full">
+          <div className="text-center max-w-4xl mx-auto w-full sm:px-4">
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
@@ -343,11 +364,11 @@ const App: React.FC = () => {
               className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-white/80 text-xs font-medium mb-8"
             >
               <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
-              2026 Global tech events now open for subscription
+              {isCatalogPreview ? 'Isolated preview · Local 2027 event guides' : '2027 global tech events'}
             </motion.div>
 
             <h1
-              className="hero-title text-4xl sm:text-5xl md:text-6xl lg:text-7xl font-serif italic mb-6 sm:mb-8 leading-[1.05] text-white relative z-10"
+              className="hero-title text-[8.75vw] sm:text-5xl md:text-6xl lg:text-7xl font-serif italic mb-6 sm:mb-8 leading-[1.05] text-white relative z-10"
               onMouseMove={(event) => {
                 const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
                 const x = ((event.clientX - rect.left) / rect.width - 0.5) * 2;
@@ -369,10 +390,10 @@ const App: React.FC = () => {
               }}
             >
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1, delay: 0.2 }}>
-                {splitText('The 2026 global')}
+                {splitText('The 2027 global')}{' '}
               </motion.div>
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1, delay: 0.4 }}>
-                {splitText('tech events calendar —')}
+                {splitText('tech events calendar —')}{' '}
               </motion.div>
               <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1, delay: 0.55 }} className="hero-accent block">
                 {splitText('subscribe once')}
@@ -383,53 +404,70 @@ const App: React.FC = () => {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 1, delay: 0.6 }}
-              className="text-base sm:text-lg md:text-xl text-white/80 max-w-3xl mx-auto leading-relaxed mb-8 sm:mb-12 font-sans px-4 [text-shadow:0_2px_16px_rgba(0,0,0,0.5)]"
+              className="text-base sm:text-lg md:text-xl text-white/90 text-balance max-w-2xl mx-auto leading-relaxed mb-8 sm:mb-12 font-sans px-4 [text-shadow:0_2px_16px_rgba(0,0,0,0.5)]"
             >
-              A 2026 industry conference calendar. Subscribe once, in one click, and keep major tech events on your calendar, including{' '}
-              <a href="/events/openai-devday-2026" className="text-white underline decoration-white/40 underline-offset-4 hover:text-primary-light">OpenAI DevDay 2026</a>
-              {' '}and{' '}
-              <a href="/events/aws-reinvent-2026" className="text-white underline decoration-white/40 underline-offset-4 hover:text-primary-light">AWS re:Invent 2026 dates, tickets and planning guide</a>.
+              Updated for 2027. One free calendar that stays current—from{' '}
+              <a href="/events/mwc-barcelona-2027" className="whitespace-nowrap text-white underline decoration-white/40 underline-offset-4 hover:text-primary-light">MWC Barcelona 2027</a>
+              {' '}to{' '}
+              <a href="/events/stripe-sessions-2027" className="whitespace-nowrap text-white underline decoration-white/40 underline-offset-4 hover:text-primary-light">Stripe Sessions 2027</a>.
             </motion.p>
 
             <motion.div
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.8, delay: 0.8 }}
-              className="flex flex-col items-center mb-16 sm:mb-0"
+              className="flex flex-col items-center"
             >
-              <div className="flex flex-col sm:flex-row sm:flex-wrap items-center justify-center gap-4 sm:gap-6 w-full">
-                <button onClick={scrollToCalendar} className="btn-primary flex items-center justify-center gap-2 w-full sm:w-auto max-w-full whitespace-normal text-center">
-                  View Calendar <Zap size={18} />
-                </button>
+              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start justify-center gap-4 sm:gap-6 w-full px-4">
+                <div>
+                  <button onClick={() => setShowSubscribeModal(true)} className="btn-primary flex items-center justify-center gap-2 w-full max-w-full whitespace-normal text-center">
+                    <Rss size={18} /> Subscribe to the 2027 calendar
+                  </button>
+                  <p className="mt-2 text-sm text-white/90">Free · Auto-updates</p>
+                </div>
+                <a href="/events" className="btn-secondary w-full sm:w-auto max-w-full whitespace-normal text-center">
+                  Browse all upcoming 2027 events
+                </a>
+              </div>
+              <div className="flex flex-wrap justify-center gap-4 mt-5 text-sm text-white/75">
                 <button
                   onClick={() => openWhatsApp('Hero Join WhatsApp', 'home')}
-                  className="btn-secondary flex items-center justify-center gap-2 w-full sm:w-auto max-w-full whitespace-normal text-center group"
+                  className="flex items-center gap-2 hover:text-white group"
                 >
                   <MessageCircle size={18} className="group-hover:rotate-12 transition-transform" />
                   Join WhatsApp
                 </button>
-                <a href="/for-agents" className="btn-secondary flex items-center justify-center gap-2 w-full sm:w-auto max-w-full whitespace-normal text-center">
+                <a href="/for-agents" className="hover:text-white underline underline-offset-4">
                   Copy an agent prompt
                 </a>
               </div>
-              <CalendarDownloadProof className="mt-5 max-w-xl text-center text-sm text-white/70 [text-shadow:0_2px_12px_rgba(0,0,0,0.45)]" />
+              {!isCatalogPreview && <CalendarDownloadProof className="mt-5 max-w-xl text-center text-sm text-white/70 [text-shadow:0_2px_12px_rgba(0,0,0,0.45)]" />}
             </motion.div>
           </div>
 
-          <motion.div
+          <motion.button
+            type="button"
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 1, delay: 1.2, repeat: Infinity, repeatType: 'reverse' }}
-            className="absolute bottom-4 sm:bottom-12 left-0 right-0 mx-auto flex flex-col items-center gap-1 sm:gap-2 text-white/70 hover:text-white transition-colors cursor-pointer w-fit"
+            className="mt-9 flex flex-col items-center gap-1 text-white/70 hover:text-white transition-colors"
             onClick={scrollToCalendar}
           >
             <span className="text-xs font-medium uppercase tracking-widest mb-1 whitespace-nowrap">View Calendar</span>
             <ChevronDown size={20} className="sm:w-6 sm:h-6 animate-bounce" />
-          </motion.div>
+          </motion.button>
         </section>
 
-        <div ref={calendarRef} className="relative z-20 content-section scroll-mt-4 max-w-7xl mx-auto px-4 sm:px-6 pt-24 sm:pt-32 pb-32 sm:pb-40">
-          <QuickFilters
+        <div ref={calendarRef} className="relative z-20 content-section !mt-0 !pt-8 scroll-mt-4 max-w-7xl mx-auto px-4 sm:px-6 pb-32 sm:pb-40">
+          {!searchQuery && !tagFilter && locationFilter === 'all' && formatFilter === 'all' && (
+            <FeaturedEvents events={filteredEvents} now={now} preview={isCatalogPreview} onEventClick={setSelectedEvent} />
+          )}
+          {isCatalogPreview ? (
+            <p className="text-white/90 text-sm mb-4">
+              Isolated preview · These guides show verified local dates. The live calendar is offline.{' '}
+              <a href="/events" className="underline text-primary-light">Browse the event directory</a>
+            </p>
+          ) : <QuickFilters
             onFilterClick={(searchTerm) => {
               setSearchQuery(searchTerm);
               setTagFilter('');
@@ -438,9 +476,9 @@ const App: React.FC = () => {
               setTagFilter(tag);
               setSearchQuery('');
             }}
-          />
+          />}
 
-          <FilterPanel
+          {!isCatalogPreview && <FilterPanel
             searchQuery={searchQuery}
             onSearchChange={(q) => {
               setSearchQuery(q);
@@ -459,14 +497,14 @@ const App: React.FC = () => {
               setFormatFilter('all');
               setLocationFilter('all');
             }}
-          />
+          />}
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between mb-8 sm:mb-10">
             <div className="text-white/70 text-sm">
               {filteredEvents.length > 0 && <span>{filteredEvents.length} events found</span>}
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <CalendarDownloadProof className="text-sm text-white/70 sm:text-right" />
+              {!isCatalogPreview && <CalendarDownloadProof className="text-sm text-white/70 sm:text-right" />}
               <button
                 onClick={() => setShowSubscribeModal(true)}
                 className="flex items-center gap-2 px-5 py-2.5 bg-primary/10 hover:bg-primary/20 border border-primary/20 hover:border-primary/40 rounded-full text-primary-light hover:text-white transition-all text-sm font-medium"
@@ -485,11 +523,7 @@ const App: React.FC = () => {
             </div>
           </div>
 
-          {!searchQuery && !tagFilter && !locationFilter && formatFilter === 'all' && events.length > 0 && (
-            <FeaturedEvents events={filteredEvents.slice(0, 6)} onEventClick={setSelectedEvent} />
-          )}
-
-          <div className="min-h-[300px] sm:min-h-[500px] relative">
+          {!isCatalogPreview && <div className="min-h-[300px] sm:min-h-[500px] relative">
             {eventsLoading && !events.length ? (
               <div className="flex flex-col items-center justify-center py-20">
                 <Loader2 size={48} className="animate-spin text-primary mb-4" />
@@ -537,7 +571,7 @@ const App: React.FC = () => {
                 </AnimatePresence>
               </>
             )}
-          </div>
+          </div>}
         </div>
       </main>
 
@@ -554,13 +588,16 @@ const App: React.FC = () => {
 
       <EventDetail event={selectedEvent} onClose={() => setSelectedEvent(null)} onToast={success} />
 
-      <SubscribeModal
-        isOpen={showSubscribeModal}
-        onClose={() => setShowSubscribeModal(false)}
-        onToast={success}
-        formatFilter={formatFilter}
-        locationFilter={locationFilter}
-      />
+      {createPortal(
+        <SubscribeModal
+          isOpen={showSubscribeModal}
+          onClose={() => setShowSubscribeModal(false)}
+          onToast={success}
+          formatFilter={formatFilter}
+          locationFilter={locationFilter}
+        />,
+        document.body,
+      )}
 
       <Toast toasts={toasts} onRemove={removeToast} />
     </AppShell>

@@ -2,18 +2,21 @@ import React from 'react';
 import { TechEvent } from '../types';
 import { format } from 'date-fns';
 import { MapPin, Globe, Calendar, Sparkles } from 'lucide-react';
-import { getTimeUrgency } from '../utils/timeUtils';
+import { ALL_SEO_EVENT_PAGES } from '../data/seoEventPages';
+import { featuredGuides, selectActiveEvents } from '../utils/eventSchedule';
 
 interface FeaturedEventsProps {
   events: TechEvent[];
+  now: number;
+  preview: boolean;
   onEventClick: (event: TechEvent) => void;
 }
 
-const FeaturedEvents: React.FC<FeaturedEventsProps> = ({ events, onEventClick }) => {
-  // 取前3个活动作为精选
-  const featuredEvents = events.slice(0, 3);
+const FeaturedEvents: React.FC<FeaturedEventsProps> = ({ events, now, preview, onEventClick }) => {
+  const guides = preview ? featuredGuides(ALL_SEO_EVENT_PAGES, now) : [];
+  const featuredEvents = preview ? [] : selectActiveEvents(events, now, true).slice(0, 4);
 
-  if (featuredEvents.length === 0) {
+  if (!guides.length && !featuredEvents.length) {
     return null;
   }
 
@@ -25,33 +28,33 @@ const FeaturedEvents: React.FC<FeaturedEventsProps> = ({ events, onEventClick })
           <Sparkles size={28} strokeWidth={2} aria-hidden />
         </div>
         <div>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-primary/90 mb-1 block">Featured</span>
+          <span className="text-xs font-bold uppercase tracking-widest text-white/90 mb-1 block">Featured</span>
           <h2 className="text-2xl sm:text-3xl font-serif italic text-white">
-            This Week
+            {preview ? '2027 conferences' : 'Live & upcoming'}
           </h2>
         </div>
       </div>
 
       {/* Events Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6">
-        {featuredEvents.map((event) => {
-          const timeUrgency = getTimeUrgency(event.startTime);
-          
-          return (
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+        {guides.map(guide => (
+          <a key={guide.slug} href={`/events/${guide.slug}`} className="group glass-panel p-5 hover:border-primary/40">
+            <span className="inline-block rounded-full bg-emerald-400/10 text-emerald-300 text-xs px-3 py-1">{guide.status}</span>
+            <h3 className="text-xl font-serif italic text-white group-hover:text-primary-light my-3">{guide.name}</h3>
+            <p className="text-sm text-primary-light">{guide.dates} · {guide.label}</p>
+            <p className="text-sm text-white/85 mt-2">{guide.place}</p>
+            <p className="text-xs text-white/65 mt-1">{guide.venue}</p>
+          </a>
+        ))}
+        {featuredEvents.map((event) => (
             <div
               key={event.id}
               onClick={() => onEventClick(event)}
               className="group glass-panel p-5 sm:p-6 cursor-pointer hover:border-primary/30 transition-all active:scale-[0.99]"
             >
-              {/* Time Urgency Badge */}
-              {timeUrgency && (
-                <div className="flex items-center justify-between mb-4">
-                  <span className={`flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest px-2.5 py-1 rounded-full border ${timeUrgency.color} ${timeUrgency.bgColor} ${timeUrgency.borderColor}`}>
-                    <Calendar size={10} />
-                    {timeUrgency.label}
-                  </span>
-                </div>
-              )}
+              <span className="inline-block rounded-full bg-emerald-400/10 text-emerald-300 text-xs px-3 py-1 mb-3">
+                {event.status === 'live' ? 'Live' : 'Upcoming'}
+              </span>
 
               {/* Event Title */}
               <h3 className="text-lg sm:text-xl font-serif italic text-white mb-3 leading-tight group-hover:text-primary transition-colors line-clamp-2">
@@ -62,7 +65,7 @@ const FeaturedEvents: React.FC<FeaturedEventsProps> = ({ events, onEventClick })
               <div className="space-y-2 mb-4">
                 <div className="flex items-center gap-2 text-white/80 text-sm">
                   <Calendar size={14} className="flex-shrink-0" />
-                  <span className="text-xs">{format(new Date(event.startTime), 'MMM dd, yyyy · HH:mm')}</span>
+                  <span className="text-xs">{format(new Date(event.startTime), 'MMM dd, yyyy · HH:mm O')}</span>
                 </div>
                 <div className="flex items-center gap-2 text-white/80 text-sm">
                   {event.format === 'online' ? (
@@ -100,8 +103,7 @@ const FeaturedEvents: React.FC<FeaturedEventsProps> = ({ events, onEventClick })
                 </div>
               )}
             </div>
-          );
-        })}
+        ))}
       </div>
     </div>
   );

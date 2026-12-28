@@ -1,5 +1,5 @@
-import { HOME_CANONICAL_HREF } from '../seo/shellCanonicals';
-import { TechEvent } from '../types';
+import { HOME_CANONICAL_HREF } from '../seo/shellCanonicals.ts';
+import type { TechEvent } from '../types';
 
 interface SEOMetadata {
   title: string;
@@ -16,12 +16,14 @@ interface SEOMetadata {
  * 生成首页 SEO metadata
  */
 export function getHomeSEO(): SEOMetadata {
+  const title = '2027 Global Tech Events Calendar — Subscribe Once';
+  const description = 'Track verified 2027 global tech, AI, and developer conferences in one free calendar. Subscribe once to follow upcoming events from CES and NRF to MWC Barcelona, NVIDIA GTC, and Stripe Sessions.';
   return {
-    title: 'Global tech events calendar 2026 — subscribe once',
-    description: 'A 2026 industry conference calendar. Subscribe once, in one click, and keep major tech events on your calendar.',
+    title,
+    description,
     keywords: 'tech events calendar, global conferences, industry events, ICS subscribe',
-    ogTitle: 'Global tech events calendar 2026 — subscribe once',
-    ogDescription: 'A 2026 industry conference calendar. Subscribe once, in one click, and keep major tech events on your calendar.',
+    ogTitle: title,
+    ogDescription: description,
     twitterCard: 'summary_large_image',
     canonicalUrl: HOME_CANONICAL_HREF,
   };

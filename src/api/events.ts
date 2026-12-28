@@ -1,5 +1,7 @@
-import { supabase } from '../config/supabase';
 import type { TechEvent } from '../types';
+import { selectActiveEvents } from '../utils/eventSchedule';
+
+export const isCatalogPreview = !import.meta.env.VITE_SUPABASE_URL || !import.meta.env.VITE_SUPABASE_ANON_KEY;
 
 export interface EventFilters {
   search?: string;
@@ -16,14 +18,16 @@ export interface EventFilters {
  * 获取活动列表
  */
 export async function fetchEvents(filters: EventFilters = {}): Promise<TechEvent[]> {
+  if (isCatalogPreview) return [];
   try {
+    const { supabase } = await import('../config/supabase');
     let query = supabase
       .from('events')
       .select('*')
+      // Exclude stale "upcoming" rows before pagination.
+      .in('status', ['upcoming', 'live'])
+      .gte('end_time', new Date().toISOString())
       .order('start_time', { ascending: true });
-
-    // 只显示即将到来和正在进行的活动
-    query = query.in('status', ['upcoming', 'live']);
 
     // 格式筛选
     if (filters.format && filters.format !== 'all') {
@@ -78,7 +82,7 @@ export async function fetchEvents(filters: EventFilters = {}): Promise<TechEvent
     }
 
     // 转换数据格式以匹配前端类型
-    return (data || []).map(transformEvent);
+    return selectActiveEvents((data || []).map(transformEvent), Date.now(), filters.tag === 'Featured');
   } catch (error) {
     console.error('Failed to fetch events:', error);
     throw error;
@@ -89,7 +93,9 @@ export async function fetchEvents(filters: EventFilters = {}): Promise<TechEvent
  * 获取单个活动详情
  */
 export async function fetchEventById(id: string): Promise<TechEvent | null> {
+  if (isCatalogPreview) return null;
   try {
+    const { supabase } = await import('../config/supabase');
     const { data, error } = await supabase
       .from('events')
       .select('*')
@@ -112,7 +118,9 @@ export async function fetchEventById(id: string): Promise<TechEvent | null> {
  * 获取所有唯一的地点列表
  */
 export async function fetchLocations(): Promise<string[]> {
+  if (isCatalogPreview) return [];
   try {
+    const { supabase } = await import('../config/supabase');
     const { data, error } = await supabase
       .from('events')
       .select('location')
@@ -158,6 +166,6 @@ function transformEvent(dbEvent: any): TechEvent {
     links: dbEvent.links,
     organizer: dbEvent.organizer,
     price: dbEvent.price || { type: 'unknown' },
-    status: dbEvent.status || 'upcoming',
+    status: dbEvent.status,
   };
 }

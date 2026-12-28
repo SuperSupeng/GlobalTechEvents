@@ -1,6 +1,6 @@
 # GlobalTechEvents
 
-> Unified calendar of globally known major tech events, with an events directory and evergreen conference guides.
+> Track verified 2027 global tech, AI, and developer conferences in one free calendar. Subscribe once to follow upcoming events from CES and NRF to MWC Barcelona, NVIDIA GTC, and Stripe Sessions.
 
 GlobalTechEvents publishes English pages for the home calendar, the events directory, and conference guides. Confirm dates and registration on the organizer site.
 
@@ -8,21 +8,22 @@ The public event catalog is live. GET https://www.globaltechevents.xyz/api/event
 
 ## Hubs
 
-- [Home calendar](https://www.globaltechevents.xyz/): Global tech events calendar 2026 — subscribe once.
+- [Home calendar](https://www.globaltechevents.xyz/): 2027 Global Tech Events Calendar — Subscribe Once.
 - [Events directory](https://www.globaltechevents.xyz/events): Index of crawlable event guides.
 - [Guides](https://www.globaltechevents.xyz/guides): Evergreen compare and best-of guides.
 - [For agents](https://www.globaltechevents.xyz/for-agents): Humans can copy a prompt on this page for ChatGPT, Claude, or Cursor that fetches the live catalog.
 - [AI conferences](https://www.globaltechevents.xyz/topics/ai): Industry AI conferences on this calendar, with guides for GTC, Cloud Next, Build, DevDay, Databricks, re:Invent, and KubeCon.
 - [AI agent conferences](https://www.globaltechevents.xyz/topics/ai-agents): Agent, builder, and product conferences on this calendar, including DevDay, Build, Cloud Next, re:Invent, and KubeCon.
 
-## Guides
+## Upcoming 2027 events
 
-- [AI Conferences in San Francisco 2026](https://www.globaltechevents.xyz/guides/ai-conferences-san-francisco-2026): If a friend asked which San Francisco AI conference is still worth booking in 2026, I would not send them to Moscone. As of 2026-10-16 the only one still ahead inside the city is Reverie, one day on November 5 at the Contemporary Jewish Museum, and I would book it only if the work is training data or multimodal models. The multi-day builder weeks I would still book are outside the city: PyTorch Conference and AGNTCon in San Jose, then ODSC in Burlingame.
-- [Best AI conferences 2026](https://www.globaltechevents.xyz/guides/best-ai-conferences-2026): If a friend asked which AI conference is still worth a flight in 2026, I would not hand them the whole year. As of 2026-10-15 I would look at three: Lisbon, Nov 9 to 12, if you need founders and press; Las Vegas, Nov 30 to Dec 4, if AWS is already your estate; Dubai, Dec 7 to 11, if the buyer is in the Gulf. I would skip the other two the moment that is not your room.
+- [NRF 2027 Retail's Big Show](https://www.globaltechevents.xyz/events/nrf-2027): January 10, 2027, New York, United States
+- [MWC Barcelona 2027](https://www.globaltechevents.xyz/events/mwc-barcelona-2027): March 1, 2027, Barcelona, Spain
+- [TOKEN2049 Dubai 2027](https://www.globaltechevents.xyz/events/token2049-dubai-2027): April 21, 2027, Dubai, United Arab Emirates
+- [Stripe Sessions 2027](https://www.globaltechevents.xyz/events/stripe-sessions-2027): May 4, 2027, San Francisco, United States
+- [TOKEN2049 Singapore 2027](https://www.globaltechevents.xyz/events/token2049-singapore-2027): October 6, 2027, Singapore
 
-## Event guides
-
-Each item below is a crawlable event guide. The events directory and the sitemap list the same set.
+## Past / 2026 Archive
 
 - [CES 2026](https://www.globaltechevents.xyz/events/ces-2026): January 6, 2026, Las Vegas, United States
 - [AI Summit Tokyo](https://www.globaltechevents.xyz/events/ai-summit-tokyo): January 25, 2026, Tokyo, Japan
@@ -120,11 +121,11 @@ Each item below is a crawlable event guide. The events directory and the sitemap
 - [GITEX GLOBAL 2026](https://www.globaltechevents.xyz/events/gitex-global-2026): December 7, 2026, Dubai, United Arab Emirates
 - [COMEUP 2026](https://www.globaltechevents.xyz/events/comeup-2026): December 8, 2026, Seoul, South Korea
 - [Huddle Global 2026](https://www.globaltechevents.xyz/events/huddle-global-2026): December 9, 2026, Trivandrum, India
-- [NRF 2027 Retail's Big Show](https://www.globaltechevents.xyz/events/nrf-2027): January 10, 2027, New York, United States
-- [MWC Barcelona 2027](https://www.globaltechevents.xyz/events/mwc-barcelona-2027): March 1, 2027, Barcelona, Spain
-- [TOKEN2049 Dubai 2027](https://www.globaltechevents.xyz/events/token2049-dubai-2027): April 21, 2027, Dubai, United Arab Emirates
-- [Stripe Sessions 2027](https://www.globaltechevents.xyz/events/stripe-sessions-2027): May 4, 2027, San Francisco, United States
-- [TOKEN2049 Singapore 2027](https://www.globaltechevents.xyz/events/token2049-singapore-2027): October 6, 2027, Singapore
+
+## Guides
+
+- [AI Conferences in San Francisco 2026](https://www.globaltechevents.xyz/guides/ai-conferences-san-francisco-2026): If a friend asked which San Francisco AI conference is still worth booking in 2026, I would not send them to Moscone. As of 2026-10-16 the only one still ahead inside the city is Reverie, one day on November 5 at the Contemporary Jewish Museum, and I would book it only if the work is training data or multimodal models. The multi-day builder weeks I would still book are outside the city: PyTorch Conference and AGNTCon in San Jose, then ODSC in Burlingame.
+- [Best AI conferences 2026](https://www.globaltechevents.xyz/guides/best-ai-conferences-2026): If a friend asked which AI conference is still worth a flight in 2026, I would not hand them the whole year. As of 2026-10-15 I would look at three: Lisbon, Nov 9 to 12, if you need founders and press; Las Vegas, Nov 30 to Dec 4, if AWS is already your estate; Dubai, Dec 7 to 11, if the buyer is in the Gulf. I would skip the other two the moment that is not your room.
 
 ## Event catalog
 

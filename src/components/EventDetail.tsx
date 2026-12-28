@@ -12,6 +12,7 @@ import {
 } from '../utils/calendar';
 import { identifyTags, getTagColorClasses } from '../utils/tags';
 import { createEventSlug, trackAddToCalendar, trackOutboundClick } from '../utils/analytics';
+import { useModalFocus } from '../hooks/useModalFocus';
 
 interface EventDetailProps {
   event: TechEvent | null;
@@ -45,6 +46,10 @@ function calendarMenuStyle(button: HTMLElement, menuHeight = CALENDAR_MENU_HEIGH
 
 const EventDetail: React.FC<EventDetailProps> = ({ event, onClose, onToast }) => {
   const [showCalendarDropdown, setShowCalendarDropdown] = useState(false);
+  const dialog = useModalFocus(Boolean(event), onClose);
+  useEffect(() => {
+    if (!event) setShowCalendarDropdown(false);
+  }, [event]);
   const [menuStyle, setMenuStyle] = useState<React.CSSProperties>({});
   const calendarButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -143,6 +148,10 @@ const EventDetail: React.FC<EventDetailProps> = ({ event, onClose, onToast }) =>
         />
         
         <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-label={event.title}
+          ref={dialog}
           initial={{ opacity: 0, scale: 0.9, y: 40 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.9, y: 40 }}
@@ -151,7 +160,7 @@ const EventDetail: React.FC<EventDetailProps> = ({ event, onClose, onToast }) =>
           {/* Decorative Gradient */}
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-primary via-accent to-primary opacity-50"></div>
           
-          <button 
+          <button aria-label="Close event details"
             onClick={onClose}
             className="absolute top-4 right-4 sm:top-8 sm:right-8 p-3 rounded-full bg-white/5 hover:bg-white/10 text-white/70 hover:text-white transition-all z-20"
           >

@@ -39,25 +39,17 @@
   }
 }
 
-.shader-bg-container {
+.calendar-sky {
   position: fixed;
   inset: 0;
-  width: 100%;
-  height: 100%;
-  z-index: 0;
   pointer-events: none;
-  touch-action: none;
-  user-select: none;
-  transform: translateZ(0);
-  will-change: transform;
+  background:
+    radial-gradient(ellipse at 90% 0%, #e56520a8, transparent 57%),
+    radial-gradient(ellipse at 20% 50%, #97281270, transparent 72%),
+    linear-gradient(125deg, #140d10, #46190f 55%, #23100d);
 }
 
-.shader-bg-container * {
-  pointer-events: none !important;
-  touch-action: none !important;
-}
-
-.shader-bg-container::after {
+.calendar-sky::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -207,44 +199,55 @@
   }
 }
 
+.calendar-hero {
+  width: min(1160px, 92%);
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 24px 6%;
+  padding: clamp(36px, 7vh, 84px) 0 54px;
+}
+
+.hero-kicker, .next-events h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font: 600 11px/1.4 Inter, system-ui, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: .12em;
+  color: #ffd2ac;
+}
+.hero-kicker span { width: 7px; height: 7px; background: #ff8837; border-radius: 50%; }
 .hero-title {
-  --glow-x: 0px;
-  --glow-y: 0px;
-  --tilt-x: 0deg;
-  --tilt-y: 0deg;
-  --mx: 50%;
-  --my: 50%;
-  text-shadow:
-    calc(var(--glow-x) * 0.5) calc(var(--glow-y) * 0.5) 22px rgba(255, 122, 24, 0.45),
-    calc(var(--glow-x) * 0.3) calc(var(--glow-y) * 0.3) 48px rgba(219, 186, 149, 0.3),
-    0 0 1px rgba(255, 255, 255, 0.6);
-  transform: perspective(800px) rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
-  transition: text-shadow 200ms ease, transform 200ms ease, letter-spacing 300ms ease;
-  will-change: text-shadow, transform, letter-spacing;
+  font-size: clamp(48px, 5.2vw, 68px);
+  line-height: 1.02;
+  letter-spacing: -.035em;
+  text-wrap: balance;
+  color: white;
+  margin: 18px 0;
 }
-
-.hero-title:hover {
-  letter-spacing: 0.015em;
-}
-
-.hero-accent {
-  color: #fff;
-  text-shadow:
-    0 0 18px rgba(255, 122, 24, 0.35),
-    0 0 40px rgba(219, 186, 149, 0.25);
-}
-
-.char-hover {
-  display: inline-block;
-  transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
-  will-change: transform;
-  color: inherit;
-}
-
-.char-hover:hover {
-  transform: translateY(-10px) scale(1.08) rotate(3deg);
-  color: #fff;
-  text-shadow: 0 8px 24px rgba(255, 122, 24, 0.35);
+.hero-title em { color: #ffbd89; white-space: nowrap; }
+.home-lead { font-size: 17px; line-height: 1.55; color: #fff0e5; max-width: 490px; }
+.home-lead a { text-decoration: underline; text-underline-offset: 4px; text-decoration-color: #ffbc86ab; }
+.hero-actions { display: grid; width: fit-content; gap: 10px; text-align: center; margin-top: 26px; }
+.hero-actions .btn-primary, .hero-actions .btn-secondary { display: flex; align-items: center; justify-content: center; gap: 9px; padding: 13px 24px; font-size: 15px; }
+.hero-actions .btn-primary { color: #230e03; background: #ff974d; font-weight: 650; }
+.hero-actions span { font-size: 13px; color: #ffddc4; }
+.next-events { padding: 26px; border: 1px solid #ffffff30; border-radius: 24px; background: #1d0f0de6; box-shadow: 0 18px 56px #230b065c; }
+.next-events h2 { margin-bottom: 12px; }
+.hero-more { display: flex; gap: 22px; font-size: 14px; color: #ffebdc; }
+@media (max-width: 940px) {
+  .calendar-hero { max-width: 580px; grid-template-columns: minmax(0, 1fr); text-align: center; padding: 16px 0 30px; gap: 18px; }
+  .hero-title { font-size: clamp(32px, 9.7vw, 46px); line-height: 1.02; margin: 12px auto; }
+  .hero-kicker, .hero-more { justify-content: center; font-size: 11px; }
+  .home-lead { font-size: 14px; line-height: 1.5; margin: auto; text-wrap: balance; }
+  .hero-actions { width: min(100%, 345px); margin: 16px auto 0; gap: 6px; }
+  .hero-actions .btn-primary, .hero-actions .btn-secondary { padding: 10px 12px; min-height: 44px; font-size: 14px; }
+  .hero-actions span { font-size: 12px; }
+  .next-events { text-align: left; padding: 15px 14px 4px; border-radius: 18px; }
+  .next-events h2 { margin-bottom: 4px; }
+  .hero-more { font-size: 13px; gap: 16px; }
 }
 
 ::-webkit-scrollbar {

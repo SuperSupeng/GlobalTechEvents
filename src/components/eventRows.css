@@ -1,0 +1,47 @@
+.event-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font: 14px/1.4 Inter, system-ui, sans-serif;
+}
+.event-rows li { margin: 0; padding: 0; }
+.event-rows li + li { border-top: 1px solid #ffffff1c; }
+.event-row {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr) 215px 84px 20px;
+  grid-template-areas: "date name place badge cue";
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  box-sizing: border-box;
+  padding: 10px 8px;
+  color: white;
+  text-decoration: none;
+}
+.event-row:hover, .event-row:focus-visible { background: #ffffff0c; }
+.event-date { grid-area: date; color: #ffc292; font-variant-numeric: tabular-nums; }
+.event-name { grid-area: name; font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
+.event-place { grid-area: place; color: #d3ced0; overflow-wrap: anywhere; }
+.event-cue { grid-area: cue; color: #ffb070; font-size: 19px; }
+.event-badge { grid-area: badge; justify-self: end; font-size: 12px; background: #ffffff12; color: #ddd; padding: 4px 9px; border-radius: 20px; }
+[data-status="upcoming"] .event-badge, [data-status="live"] .event-badge { color: #95eabe; background: #67ec9f18; }
+[data-status="live"] .event-badge { background: #95eabe; color: #123624; }
+.nearest .event-row {
+  grid-template-columns: auto 1fr auto 18px;
+  grid-template-areas: "name name badge cue" "date place badge cue";
+  gap: 5px 13px;
+  min-height: 82px;
+}
+.nearest .event-name { font-size: 18px; }
+@media (max-width: 940px) {
+  .event-rows .event-row {
+    grid-template-columns: auto minmax(0,1fr) auto 14px;
+    grid-template-areas: "name name badge cue" "date place place cue";
+    gap: 4px 9px;
+    min-height: 66px;
+    padding: 9px 0;
+    font-size: 12px;
+  }
+  .event-rows .event-name { font-size: 14px; }
+  .event-rows .event-badge { padding: 3px 7px; font-size: 11px; }
+}

@@ -1,12 +1,13 @@
 import React, { useState, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ShaderGradientCanvas, ShaderGradient } from 'shadergradient';
-import { ChevronDown, Loader2, MessageCircle, Rss } from 'lucide-react';
+import { Loader2, MessageCircle, Rss } from 'lucide-react';
 import { TechEvent, ViewMode } from './types';
 import { useEvents, useLocations } from './hooks/useEvents';
-import { isCatalogPreview } from './api/events';
-import { selectActiveEvents } from './utils/eventSchedule';
+import { isIsolatedPreview } from './config/preview';
+import { EventRows, HomeLead } from './components/EventRows';
+import './components/eventRows.css';
+import { groupEventGuides, selectActiveEvents } from './utils/eventSchedule';
 import Calendar from './components/Calendar';
 import WeekView from './components/WeekView';
 import ListView from './components/ListView';
@@ -28,7 +29,7 @@ import AppShell from './components/AppShell';
 import { getGuideBySlug, listGuides } from './content/guides';
 import { getAuthorBySlug } from './content/authors';
 import { resolveAppRoute, type AppPage } from './routing/resolveAppRoute';
-import type { SEOEventPageData } from './data/seoEventPages';
+import { ALL_SEO_EVENT_PAGES, type SEOEventPageData } from './data/seoEventPages';
 import QuickFilters from './components/QuickFilters';
 import FeaturedEvents from './components/FeaturedEvents';
 import SubscribeModal from './components/SubscribeModal';
@@ -36,8 +37,8 @@ import { useToast } from './hooks/useToast';
 import CalendarDownloadProof from './components/CalendarDownloadProof';
 import { WHATSAPP_GROUP_URL } from './config/constants';
 import { trackOutboundClick } from './utils/analytics';
-import { canonicalHrefForPath, HOME_CANONICAL_HREF } from './seo/shellCanonicals';
-import { getHomeSEO, setCanonicalUrl, updateMetaTags } from './utils/seo';
+import { SPA_SHELL_ROUTES, SITE_ORIGIN } from './seo/shellCanonicals';
+import { getHomeSEO, updateMetaTags } from './utils/seo';
 
 const App: React.FC = () => {
   const initialRoute = resolveAppRoute(window.location.pathname);
@@ -65,6 +66,10 @@ const App: React.FC = () => {
   };
 
   const applyRoute = (pathname: string) => {
+    window.scrollTo(0, 0);
+    document.getElementById('app-scroll')?.scrollTo(0, 0);
+    setShowSubscribeModal(false);
+    setSelectedEvent(null);
     const next = resolveAppRoute(pathname);
     setCurrentPage(next.page);
     setSeoEventPage(next.page === 'seoEvent' ? next.seoEventPage : null);
@@ -75,7 +80,6 @@ const App: React.FC = () => {
   const navigateToPath = (pathname: string, title?: string) => {
     applyRoute(pathname);
     window.history.pushState({}, '', pathname);
-    window.scrollTo(0, 0);
     if (title) document.title = title;
   };
 
@@ -92,10 +96,8 @@ const App: React.FC = () => {
   };
 
   const navigateToHomeAndScrollToCalendar = () => {
-    navigateToHome();
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(scrollToCalendar);
-    });
+    if (currentPage === 'home') scrollToCalendar();
+    else navigateToHome();
   };
 
   const navigateToResources = () => {
@@ -103,7 +105,7 @@ const App: React.FC = () => {
   };
 
   const navigateToEventsHub = () => {
-    navigateToPath('/events', 'Tech Events Directory | GlobalTechEvents');
+    navigateToPath('/events');
   };
 
   const navigateToGuides = () => {
@@ -183,17 +185,28 @@ const App: React.FC = () => {
     [events, now, tagFilter],
   );
 
-  React.useEffect(() => {
-    const handlePopState = () => {
-      const next = resolveAppRoute(window.location.pathname);
-      setCurrentPage(next.page);
-      setSeoEventPage(next.page === 'seoEvent' ? next.seoEventPage : null);
-      setGuideSlug(next.page === 'guide' ? next.slug : null);
-      setAuthorSlug(next.page === 'author' ? next.slug : null);
-    };
+  const upcoming = useMemo(() => groupEventGuides(ALL_SEO_EVENT_PAGES, now).upcoming, [now]);
 
+  React.useEffect(() => {
+    const previous = history.scrollRestoration;
+    history.scrollRestoration = 'manual';
+    const handlePopState = () => applyRoute(window.location.pathname);
+    const handleLink = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      const link = event.target instanceof Element && event.target.closest('a[href]');
+      if (!(link instanceof HTMLAnchorElement) || link.target || link.hasAttribute('download')) return;
+      const url = new URL(link.href);
+      if (url.origin !== location.origin || url.hash || url.search || resolveAppRoute(url.pathname).page === 'notFound') return;
+      event.preventDefault();
+      navigateToPath(url.pathname);
+    };
     window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+    document.addEventListener('click', handleLink);
+    return () => {
+      history.scrollRestoration = previous;
+      window.removeEventListener('popstate', handlePopState);
+      document.removeEventListener('click', handleLink);
+    };
   }, []);
 
   React.useEffect(() => {
@@ -206,25 +219,18 @@ const App: React.FC = () => {
       updateMetaTags(getHomeSEO());
       return;
     }
-    const href = canonicalHrefForPath(window.location.pathname);
-    if (href && href !== HOME_CANONICAL_HREF) setCanonicalUrl(href);
+    const route = currentPage === 'eventsHub' ? {
+      title: 'Tech events directory | GlobalTechEvents',
+      description: 'Directory of major tech event guides. Open a conference for dates and location, then confirm registration on the official site.',
+      href: `${SITE_ORIGIN}/events`,
+    } : SPA_SHELL_ROUTES.find(item => item.path === `/${currentPage}`);
+    if (route) {
+      updateMetaTags({
+        title: route.title, description: route.description, keywords: '',
+        ogTitle: route.title, ogDescription: route.description, twitterCard: 'summary', canonicalUrl: route.href,
+      });
+    }
   }, [currentPage]);
-
-  const splitText = (text: string) => {
-    const words = text.split(' ');
-    return words.map((word, wordIndex) => (
-      <span key={`word-${wordIndex}`}>
-        <span className="inline-block">
-          {word.split('').map((char, charIndex) => (
-            <span key={`char-${wordIndex}-${charIndex}`} className="char-hover">
-              {char}
-            </span>
-          ))}
-        </span>
-        {wordIndex < words.length - 1 ? ' ' : null}
-      </span>
-    ));
-  };
 
   if (currentPage === 'privacy') {
     return <PrivacyPolicy onBack={navigateToHome} />;
@@ -332,139 +338,46 @@ const App: React.FC = () => {
     <AppShell
       {...shellNav}
       onExploreClick={scrollToCalendar}
-      background={
-      <div className="shader-bg-container" style={{ pointerEvents: 'none', touchAction: 'none' }}>
-        <ShaderGradientCanvas
-          style={{
-            position: 'fixed',
-            inset: 0,
-            width: '100%',
-            height: '100%',
-            pointerEvents: 'none',
-            touchAction: 'none',
-            userSelect: 'none',
-          } as React.CSSProperties}
-        >
-          <ShaderGradient
-            control="query"
-            urlString="https://www.shadergradient.co/customize?animate=on&axesHelper=off&bgColor1=%23000000&bgColor2=%23000000&brightness=1.55&cAzimuthAngle=180&cDistance=3.6&cPolarAngle=90&cameraZoom=1&color1=%23ff7a18&color2=%23ffd8a8&color3=%23f2e7ff&destination=onCanvas&embedMode=off&envPreset=city&format=gif&fov=45&frameRate=24&gizmoHelper=hide&grain=on&lightType=3d&pixelDensity=0.9&positionX=-1.4&positionY=0&positionZ=0&range=disabled&rangeEnd=40&rangeStart=0&reflection=0.1&rotationX=0&rotationY=10&rotationZ=50&shader=defaults&type=plane&uAmplitude=1&uDensity=1.3&uFrequency=5.5&uSpeed=0.28&uStrength=4&uTime=0&wireframe=false"
-          />
-        </ShaderGradientCanvas>
-        <div className="absolute inset-0 bg-black/45 pointer-events-none" style={{ touchAction: 'none' }} />
-      </div>
-      }
+      background={<div className="calendar-sky" aria-hidden="true" />}
     >
       <main className="relative z-10">
-        <section className="flex flex-col min-h-[calc(100dvh-7.5rem)] sm:min-h-[calc(100dvh-9rem)] items-center justify-center px-4 sm:px-6 py-8 relative z-10 w-full">
-          <div className="text-center max-w-4xl mx-auto w-full sm:px-4">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8 }}
-              className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/5 border border-white/10 text-white/80 text-xs font-medium mb-8"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse"></span>
-              {isCatalogPreview ? 'Isolated preview · Local 2027 event guides' : '2027 global tech events'}
-            </motion.div>
-
-            <h1
-              className="hero-title text-[8.75vw] sm:text-5xl md:text-6xl lg:text-7xl font-serif italic mb-6 sm:mb-8 leading-[1.05] text-white relative z-10"
-              onMouseMove={(event) => {
-                const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-                const x = ((event.clientX - rect.left) / rect.width - 0.5) * 2;
-                const y = ((event.clientY - rect.top) / rect.height - 0.5) * 2;
-                event.currentTarget.style.setProperty('--glow-x', `${x * 30}px`);
-                event.currentTarget.style.setProperty('--glow-y', `${y * 30}px`);
-                event.currentTarget.style.setProperty('--tilt-x', `${y * -2}deg`);
-                event.currentTarget.style.setProperty('--tilt-y', `${x * 2}deg`);
-                event.currentTarget.style.setProperty('--mx', `${((event.clientX - rect.left) / rect.width) * 100}%`);
-                event.currentTarget.style.setProperty('--my', `${((event.clientY - rect.top) / rect.height) * 100}%`);
-              }}
-              onMouseLeave={(event) => {
-                event.currentTarget.style.setProperty('--glow-x', '0px');
-                event.currentTarget.style.setProperty('--glow-y', '0px');
-                event.currentTarget.style.setProperty('--tilt-x', '0deg');
-                event.currentTarget.style.setProperty('--tilt-y', '0deg');
-                event.currentTarget.style.setProperty('--mx', '50%');
-                event.currentTarget.style.setProperty('--my', '50%');
-              }}
-            >
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1, delay: 0.2 }}>
-                {splitText('The 2027 global')}{' '}
-              </motion.div>
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1, delay: 0.4 }}>
-                {splitText('tech events calendar —')}{' '}
-              </motion.div>
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 1, delay: 0.55 }} className="hero-accent block">
-                {splitText('subscribe once')}
-              </motion.div>
+        <section className="calendar-hero">
+          <div>
+            <p className="hero-kicker">
+              <span aria-hidden="true" />{isIsolatedPreview ? 'Isolated preview · Local event guides' : 'Global calendar · 2027'}
+            </p>
+            <h1 className="hero-title font-serif">
+              The 2027 global tech events calendar — <em>subscribe once</em>
             </h1>
-
-            <motion.p
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 1, delay: 0.6 }}
-              className="text-base sm:text-lg md:text-xl text-white/90 text-balance max-w-2xl mx-auto leading-relaxed mb-8 sm:mb-12 font-sans px-4 [text-shadow:0_2px_16px_rgba(0,0,0,0.5)]"
-            >
-              Updated for 2027. One free calendar that stays current—from{' '}
-              <a href="/events/mwc-barcelona-2027" className="whitespace-nowrap text-white underline decoration-white/40 underline-offset-4 hover:text-primary-light">MWC Barcelona 2027</a>
-              {' '}to{' '}
-              <a href="/events/stripe-sessions-2027" className="whitespace-nowrap text-white underline decoration-white/40 underline-offset-4 hover:text-primary-light">Stripe Sessions 2027</a>.
-            </motion.p>
-
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.8, delay: 0.8 }}
-              className="flex flex-col items-center"
-            >
-              <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-start justify-center gap-4 sm:gap-6 w-full px-4">
-                <div>
-                  <button onClick={() => setShowSubscribeModal(true)} className="btn-primary flex items-center justify-center gap-2 w-full max-w-full whitespace-normal text-center">
-                    <Rss size={18} /> Subscribe to the 2027 calendar
-                  </button>
-                  <p className="mt-2 text-sm text-white/90">Free · Auto-updates</p>
-                </div>
-                <a href="/events" className="btn-secondary w-full sm:w-auto max-w-full whitespace-normal text-center">
-                  Browse all upcoming 2027 events
-                </a>
-              </div>
-              <div className="flex flex-wrap justify-center gap-4 mt-5 text-sm text-white/75">
-                <button
-                  onClick={() => openWhatsApp('Hero Join WhatsApp', 'home')}
-                  className="flex items-center gap-2 hover:text-white group"
-                >
-                  <MessageCircle size={18} className="group-hover:rotate-12 transition-transform" />
-                  Join WhatsApp
-                </button>
-                <a href="/for-agents" className="hover:text-white underline underline-offset-4">
-                  Copy an agent prompt
-                </a>
-              </div>
-              {!isCatalogPreview && <CalendarDownloadProof className="mt-5 max-w-xl text-center text-sm text-white/70 [text-shadow:0_2px_12px_rgba(0,0,0,0.45)]" />}
-            </motion.div>
+            <HomeLead items={upcoming} />
+            <div className="hero-actions">
+              <button onClick={() => setShowSubscribeModal(true)} className="btn-primary">
+                <Rss size={16} /> Subscribe to the 2027 calendar
+              </button>
+              <span>Free · Auto-updates</span>
+              <a href="/events" className="btn-secondary">Browse all upcoming 2027 events</a>
+            </div>
+            {!isIsolatedPreview && <CalendarDownloadProof className="mt-4 text-sm text-white/80" />}
           </div>
-
-          <motion.button
-            type="button"
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 1, delay: 1.2, repeat: Infinity, repeatType: 'reverse' }}
-            className="mt-9 flex flex-col items-center gap-1 text-white/70 hover:text-white transition-colors"
-            onClick={scrollToCalendar}
-          >
-            <span className="text-xs font-medium uppercase tracking-widest mb-1 whitespace-nowrap">View Calendar</span>
-            <ChevronDown size={20} className="sm:w-6 sm:h-6 animate-bounce" />
-          </motion.button>
+          <div className="next-events">
+            <h2>Next on the calendar</h2>
+            {upcoming.length ? <EventRows items={upcoming.slice(0, 3)} compact /> : <p>No upcoming dates listed.</p>}
+          </div>
+          <div className="hero-more">
+            <button onClick={() => openWhatsApp('Hero Join WhatsApp', 'home')} className="flex items-center gap-2">
+              <MessageCircle size={16} /> Join WhatsApp
+            </button>
+            <a href="/for-agents" className="underline underline-offset-4">Copy an agent prompt</a>
+          </div>
         </section>
 
         <div ref={calendarRef} className="relative z-20 content-section !mt-0 !pt-8 scroll-mt-4 max-w-7xl mx-auto px-4 sm:px-6 pb-32 sm:pb-40">
           {!searchQuery && !tagFilter && locationFilter === 'all' && formatFilter === 'all' && (
-            <FeaturedEvents events={filteredEvents} now={now} preview={isCatalogPreview} onEventClick={setSelectedEvent} />
+            <FeaturedEvents events={filteredEvents} now={now} preview={isIsolatedPreview} onEventClick={setSelectedEvent} />
           )}
-          {isCatalogPreview ? (
+          {isIsolatedPreview ? (
             <p className="text-white/90 text-sm mb-4">
-              Isolated preview · These guides show verified local dates. The live calendar is offline.{' '}
+              Isolated preview · These guides show verified local dates. Live data is disabled.{' '}
               <a href="/events" className="underline text-primary-light">Browse the event directory</a>
             </p>
           ) : <QuickFilters
@@ -478,7 +391,7 @@ const App: React.FC = () => {
             }}
           />}
 
-          {!isCatalogPreview && <FilterPanel
+          {!isIsolatedPreview && <FilterPanel
             searchQuery={searchQuery}
             onSearchChange={(q) => {
               setSearchQuery(q);
@@ -504,7 +417,7 @@ const App: React.FC = () => {
               {filteredEvents.length > 0 && <span>{filteredEvents.length} events found</span>}
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              {!isCatalogPreview && <CalendarDownloadProof className="text-sm text-white/70 sm:text-right" />}
+              {!isIsolatedPreview && <CalendarDownloadProof className="text-sm text-white/70 sm:text-right" />}
               <button
                 onClick={() => setShowSubscribeModal(true)}
                 className="flex items-center gap-2 px-5 py-2.5 bg-primary/10 hover:bg-primary/20 border border-primary/20 hover:border-primary/40 rounded-full text-primary-light hover:text-white transition-all text-sm font-medium"
@@ -523,7 +436,7 @@ const App: React.FC = () => {
             </div>
           </div>
 
-          {!isCatalogPreview && <div className="min-h-[300px] sm:min-h-[500px] relative">
+          {!isIsolatedPreview && <div className="min-h-[300px] sm:min-h-[500px] relative">
             {eventsLoading && !events.length ? (
               <div className="flex flex-col items-center justify-center py-20">
                 <Loader2 size={48} className="animate-spin text-primary mb-4" />
@@ -586,7 +499,7 @@ const App: React.FC = () => {
         onTermsClick={navigateToTerms}
       />
 
-      <EventDetail event={selectedEvent} onClose={() => setSelectedEvent(null)} onToast={success} />
+      {createPortal(<EventDetail event={selectedEvent} onClose={() => setSelectedEvent(null)} onToast={success} />, document.body)}
 
       {createPortal(
         <SubscribeModal

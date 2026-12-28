@@ -141,7 +141,7 @@ const FilterPanel: React.FC<FilterPanelProps> = ({
               className={`px-4 sm:px-6 py-2.5 rounded-full text-xs font-semibold flex items-center justify-center gap-1.5 transition-all uppercase tracking-wider flex-1 active:scale-95 ${formatFilter === 'offline' ? 'bg-white text-black shadow-lg' : 'text-white/60 hover:text-white'}`}
             >
               <MapPin size={14} />
-              <span>Offline</span>
+              <span>In person</span>
             </button>
           </div>
 

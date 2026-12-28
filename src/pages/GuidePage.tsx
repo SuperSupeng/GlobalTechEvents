@@ -130,8 +130,7 @@ const GuidePage: React.FC<GuidePageProps> = ({ guide, slug, onNavigate }) => {
       keywords: guide.primaryKeyword ?? 'tech event guides',
       ogTitle: guide.title,
       ogDescription: metaDescription,
-      ogImage: guide.coverImage?.src,
-      twitterCard: guide.coverImage?.src ? 'summary_large_image' : 'summary',
+      twitterCard: 'summary',
       canonicalUrl: guideCanonicalUrl(guide.slug),
     });
     const ogType = document.querySelector('meta[property="og:type"]');

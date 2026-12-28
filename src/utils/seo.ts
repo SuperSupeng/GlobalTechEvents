@@ -104,6 +104,8 @@ export function updateMetaTags(metadata: SEOMetadata) {
   
   if (metadata.ogImage) {
     updateOrCreateMetaTag('property', 'og:image', metadata.ogImage);
+  } else {
+    document.querySelectorAll('meta[property="og:image"], meta[name="twitter:image"]').forEach(tag => tag.remove());
   }
 
   // Twitter Card

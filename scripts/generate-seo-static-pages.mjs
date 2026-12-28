@@ -5,6 +5,7 @@ import { ensureGuidesInExistingSitemap, indexableAuthorUrls, indexableGuideUrls,
 import { writeHubStaticPages } from './generate-hub-static.mjs';
 import { ensureShellsInExistingSitemap, indexableShellUrls, writeIndexableShells } from './generate-indexable-shells.mjs';
 import { indexableRecapUrls } from '../src/content/recaps/pages.ts';
+import { venueDay } from '../src/utils/eventSchedule.ts';
 
 const SOURCE = path.resolve('src/data/seoEventPages.ts');
 const GENERATED_SOURCE = path.resolve('src/data/generatedSEOEventPages.json');
@@ -142,7 +143,7 @@ ${urls
 
 async function fetchEvents() {
   const params = new URLSearchParams({
-    select: 'id,title,summary,start_time,end_time,format,location,links,tags,organizer,status',
+    select: 'id,title,summary,start_time,end_time,timezone,format,location,links,tags,organizer,status',
     status: 'in.(upcoming,live)',
     order: 'start_time.asc',
   });
@@ -152,6 +153,7 @@ async function fetchEvents() {
       apikey: SUPABASE_PUBLISHABLE_KEY,
       Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
       Range: '0-999',
+      Prefer: 'count=exact',
     },
   });
 
@@ -159,12 +161,20 @@ async function fetchEvents() {
     throw new Error(`Failed to fetch events from Supabase: ${response.status} ${response.statusText}`);
   }
 
-  return response.json();
+  const events = await response.json();
+  const count = response.headers.get('content-range')?.split('/')[1];
+  if (!Array.isArray(events) || !events.length || Number(count) !== events.length) {
+    throw new Error('SEO build stopped: empty, partial or uncounted upstream response. No files changed.');
+  }
+  return events;
 }
 
 function buildGenericPage(event, usedSlugs) {
-  const startDate = String(event.start_time || '').slice(0, 10);
-  const endDate = String(event.end_time || event.start_time || '').slice(0, 10);
+  const startDate = venueDay(event.start_time, event.timezone);
+  const endDate = venueDay(event.end_time, event.timezone);
+  if (!startDate || !endDate || endDate < startDate) {
+    throw new Error(`SEO build stopped: invalid venue dates or timezone for ${event.id}. No files changed.`);
+  }
   const slug = buildUniqueSlug(slugify(event.title), usedSlugs, event.id.slice(0, 8));
   const location = event.location || {};
   const city = event.format === 'online' ? 'Online' : location.city || 'TBA';
@@ -180,6 +190,7 @@ function buildGenericPage(event, usedSlugs) {
     shortName,
     startDate,
     endDate,
+    timezone: event.timezone,
     city,
     country,
     format: event.format || 'offline',
@@ -255,7 +266,18 @@ async function main() {
     (page) => !/neurips|icml|cvpr/i.test(`${page.slug} ${page.eventName}`),
   );
 
-  fs.rmSync(EVENTS_DIR, { recursive: true, force: true });
+  // An upstream query for active events can omit historical slugs even when
+  // the HTTP response is complete. Validate the entire set before ANY write.
+  const baseline = JSON.parse(fs.readFileSync(GENERATED_SOURCE, 'utf8'));
+  const published = fs.readdirSync(EVENTS_DIR, { withFileTypes: true })
+    .filter(entry => entry.isDirectory() && fs.existsSync(path.join(EVENTS_DIR, entry.name, 'index.html')))
+    .map(entry => entry.name);
+  const required = new Set([...baseline.map(page => page.slug), ...published]);
+  const next = new Set(allPages.map(page => page.slug));
+  const lost = [...required].filter(slug => !next.has(slug));
+  if (!baseline.length || lost.length || next.size !== allPages.length) {
+    throw new Error(`SEO build stopped: ${lost.length} missing existing slugs, ${allPages.length - next.size} duplicates. No files changed. ${lost.slice(0, 4).join(', ')}`);
+  }
   fs.mkdirSync(EVENTS_DIR, { recursive: true });
 
   for (const page of allPages) {
@@ -302,7 +324,7 @@ if (onlySlugFlag !== -1) {
     console.error(error);
     process.exit(1);
   }
-} else if (process.argv.includes('--hubs-only')) {
+} else if (process.argv.includes('--hubs-only') || process.env.VITE_GTE_ISOLATED_PREVIEW === '1') {
   try {
     writeHubStaticPages();
   } catch (error) {

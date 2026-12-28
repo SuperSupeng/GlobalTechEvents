@@ -56,6 +56,8 @@ function isViteInternal(pathname) {
 }
 
 const STATIC_TYPES = {
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
   '.html': 'text/html; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
@@ -113,14 +115,14 @@ function eventShellMiddleware(root) {
   };
 }
 
-export function eventShell404Plugin() {
+export function eventShell404Plugin(outDir = 'dist') {
   return {
     name: 'event-shell-404',
     configureServer(server) {
       server.middlewares.use(eventShellMiddleware(path.resolve('public')));
     },
     configurePreviewServer(server) {
-      server.middlewares.use(eventShellMiddleware(path.resolve('dist')));
+      server.middlewares.use(eventShellMiddleware(path.resolve(outDir)));
     },
   };
 }

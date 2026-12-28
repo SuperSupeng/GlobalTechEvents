@@ -2,6 +2,8 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Calendar, Copy, Check, ExternalLink, Rss, Download } from 'lucide-react';
 import { trackAddToCalendar } from '../utils/analytics';
+import { useModalFocus } from '../hooks/useModalFocus';
+import { isIsolatedPreview } from '../config/preview';
 
 interface SubscribeModalProps {
   isOpen: boolean;
@@ -19,6 +21,7 @@ const SubscribeModal: React.FC<SubscribeModalProps> = ({
   locationFilter = 'all',
 }) => {
   const [copied, setCopied] = useState(false);
+  const dialog = useModalFocus(isOpen, onClose);
 
   // 构建订阅 URL
   const buildSubscribeUrl = () => {
@@ -36,7 +39,7 @@ const SubscribeModal: React.FC<SubscribeModalProps> = ({
     return queryString ? `${baseUrl}?${queryString}` : baseUrl;
   };
 
-  const subscribeUrl = buildSubscribeUrl();
+  const subscribeUrl = isIsolatedPreview ? 'Disabled in preview' : buildSubscribeUrl();
   const sourcePage = window.location.pathname;
 
   const handleCopyUrl = async () => {
@@ -139,15 +142,19 @@ const SubscribeModal: React.FC<SubscribeModalProps> = ({
         />
         
         <motion.div
+          role="dialog"
+          aria-label="Subscribe to Calendar"
+          aria-modal="true"
+          ref={dialog}
           initial={{ opacity: 0, scale: 0.9, y: 40 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.9, y: 40 }}
-          className="relative w-full max-w-lg bg-[#0a0a0a] border border-white/[0.08] rounded-[2rem] shadow-2xl overflow-hidden"
+          className="relative w-full max-w-lg max-h-[92dvh] bg-[#0a0a0a] border border-white/[0.08] rounded-[2rem] shadow-2xl overflow-y-auto"
         >
           {/* Header Gradient */}
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-primary via-accent to-primary opacity-50" />
           
-          <button 
+          <button aria-label="Close subscription"
             onClick={onClose}
             className="absolute top-6 right-6 p-2.5 rounded-full bg-white/5 hover:bg-white/10 text-white/40 hover:text-white transition-all z-20"
           >
@@ -164,7 +171,7 @@ const SubscribeModal: React.FC<SubscribeModalProps> = ({
               Subscribe to Calendar
             </h2>
             <p className="text-white/60 text-sm mb-8">
-              Stay updated with all global tech events. Your calendar will auto-sync when new events are added.
+              {isIsolatedPreview ? 'Isolated preview · Calendar subscriptions and downloads are disabled.' : 'Stay updated with all global tech events. Your calendar will auto-sync when new events are added.'}
               {(formatFilter !== 'all' || locationFilter !== 'all') && (
                 <span className="block mt-2 text-primary-light text-xs">
                   Current filters will be applied to your subscription.
@@ -173,7 +180,7 @@ const SubscribeModal: React.FC<SubscribeModalProps> = ({
             </p>
 
             {/* Subscription URL */}
-            <div className="mb-8">
+            <div className="mb-8" data-preview-blocked={isIsolatedPreview || undefined}>
               <label className="text-[10px] font-bold text-white/30 uppercase tracking-widest mb-2 block">
                 Subscription URL
               </label>
@@ -192,7 +199,7 @@ const SubscribeModal: React.FC<SubscribeModalProps> = ({
             </div>
 
             {/* Quick Subscribe Buttons */}
-            <div className="space-y-3">
+            <div className="space-y-3" data-preview-blocked={isIsolatedPreview || undefined}>
               <button
                 onClick={handleSubscribeApple}
                 className="w-full flex items-center justify-between px-5 py-4 bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/20 rounded-xl text-white/80 hover:text-white transition-all group"
@@ -250,9 +257,9 @@ const SubscribeModal: React.FC<SubscribeModalProps> = ({
             </div>
 
             {/* Footer Note */}
-            <p className="mt-6 text-[11px] text-white/30 text-center">
+            {!isIsolatedPreview && <p className="mt-6 text-[11px] text-white/30 text-center">
               Calendar updates automatically every hour. No account required.
-            </p>
+            </p>}
           </div>
         </motion.div>
       </div>

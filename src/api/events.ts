@@ -1,7 +1,8 @@
 import type { TechEvent } from '../types';
 import { selectActiveEvents } from '../utils/eventSchedule';
+import { isIsolatedPreview } from '../config/preview';
 
-export const isCatalogPreview = !import.meta.env.VITE_SUPABASE_URL || !import.meta.env.VITE_SUPABASE_ANON_KEY;
+const databaseEnabled = !isIsolatedPreview && import.meta.env?.VITE_SUPABASE_URL && import.meta.env?.VITE_SUPABASE_ANON_KEY;
 
 export interface EventFilters {
   search?: string;
@@ -18,16 +19,35 @@ export interface EventFilters {
  * 获取活动列表
  */
 export async function fetchEvents(filters: EventFilters = {}): Promise<TechEvent[]> {
-  if (isCatalogPreview) return [];
+  if (!databaseEnabled) return [];
   try {
     const { supabase } = await import('../config/supabase');
-    let query = supabase
+    return await readEventPage(supabase, filters, Date.now());
+  } catch (error) {
+    console.error('Failed to fetch events:', error);
+    throw error;
+  }
+}
+
+export async function readEventPage(
+  client: Pick<typeof import('../config/supabase').supabase, 'from'>,
+  filters: EventFilters,
+  now: number,
+): Promise<TechEvent[]> {
+  const offset = filters.offset ?? 0;
+  const limit = filters.limit ?? 100;
+  const batch = 100;
+  const eligible: TechEvent[] = [];
+  // Offset and limit count eligible rows, not rejected DB candidates.
+  for (let from = 0; eligible.length < offset + limit; from += batch) {
+    let query = client
       .from('events')
       .select('*')
       // Exclude stale "upcoming" rows before pagination.
       .in('status', ['upcoming', 'live'])
-      .gte('end_time', new Date().toISOString())
-      .order('start_time', { ascending: true });
+      .gte('end_time', new Date(now).toISOString())
+      .order('start_time', { ascending: true })
+      .order('id', { ascending: true });
 
     // 格式筛选
     if (filters.format && filters.format !== 'all') {
@@ -69,31 +89,20 @@ export async function fetchEvents(filters: EventFilters = {}): Promise<TechEvent
       query = query.lte('start_time', filters.endDate.toISOString());
     }
 
-    // 分页
-    const limit = filters.limit || 100;
-    const offset = filters.offset || 0;
-    query = query.range(offset, offset + limit - 1);
-
-    const { data, error } = await query;
-
-    if (error) {
-      console.error('Error fetching events:', error);
-      throw error;
-    }
-
-    // 转换数据格式以匹配前端类型
-    return selectActiveEvents((data || []).map(transformEvent), Date.now(), filters.tag === 'Featured');
-  } catch (error) {
-    console.error('Failed to fetch events:', error);
-    throw error;
+    const { data, error } = await query.range(from, from + batch - 1);
+    if (error) throw error;
+    if (!data?.length) break;
+    eligible.push(...selectActiveEvents(data.map(transformEvent), now, filters.tag === 'Featured'));
+    if (data.length < batch) break;
   }
+  return eligible.slice(offset, offset + limit);
 }
 
 /**
  * 获取单个活动详情
  */
 export async function fetchEventById(id: string): Promise<TechEvent | null> {
-  if (isCatalogPreview) return null;
+  if (!databaseEnabled) return null;
   try {
     const { supabase } = await import('../config/supabase');
     const { data, error } = await supabase
@@ -118,7 +127,7 @@ export async function fetchEventById(id: string): Promise<TechEvent | null> {
  * 获取所有唯一的地点列表
  */
 export async function fetchLocations(): Promise<string[]> {
-  if (isCatalogPreview) return [];
+  if (!databaseEnabled) return [];
   try {
     const { supabase } = await import('../config/supabase');
     const { data, error } = await supabase

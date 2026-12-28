@@ -4,7 +4,10 @@ import { INDEXABLE_SHELLS } from '../src/content/shells/registry.ts';
 import { writeSpaRouteShells } from './spa-route-shells.mjs';
 import { loadAuthors, loadGuides } from './generate-guide-static.mjs';
 import { evaluateGuidePublishGate } from '../src/content/guides/publishGate.ts';
-import { featuredGuides, formatGuideDates, groupEventGuides, LOCAL_DATE_NOTICE } from '../src/utils/eventSchedule.ts';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { EventRows, HomeLead } from '../src/components/EventRows.tsx';
+import { groupEventGuides, featuredGuides, statusLabel, LOCAL_DATE_NOTICE } from '../src/utils/eventSchedule.ts';
 import { getHomeSEO } from '../src/utils/seo.ts';
 import {
   AGENT_HANDOFF_DESCRIPTION,
@@ -124,7 +127,7 @@ const HUB_CSS = `
       .status { color: #86efac; font-size: 14px; }
 `;
 
-function renderEventsHub({ upcoming, past, undated, archiveTitle }, guides, now) {
+export function renderEventsHub({ upcoming, past, undated, archiveTitle }, guides, now) {
   const canonical = `${SITE_URL}/events`;
   const events = [...upcoming, ...undated, ...past];
   const startLinks = featuredGuides(upcoming, now).map((guide) =>
@@ -136,15 +139,7 @@ function renderEventsHub({ upcoming, past, undated, archiveTitle }, guides, now)
         `<li><a href="/guides/${escapeHtml(guide.slug)}">${escapeHtml(guide.title)}</a></li>`,
     )
     .join('');
-  const eventLinks = (pages, status) => pages
-    .map((event) => {
-      const when = status === 'Upcoming' ? formatGuideDates(event.startDate, event.endDate)
-        : status === 'Ended' ? formatDay(event.startDate) : '';
-      const where = placeLabel(event);
-      const meta = [when, where].filter(Boolean).join(' · ');
-      return `        <li><span class="badge">${status}</span> <a href="/events/${escapeHtml(event.slug)}">${escapeHtml(event.eventName)}</a> <span class="meta">${escapeHtml(meta)}</span></li>`;
-    })
-    .join('\n');
+  const eventLinks = (items) => renderToStaticMarkup(createElement(EventRows, { items })).replaceAll('</li>', '</li>\n');
   const itemList = {
     '@context': 'https://schema.org',
     '@type': 'CollectionPage',
@@ -182,21 +177,20 @@ function renderEventsHub({ upcoming, past, undated, archiveTitle }, guides, now)
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Tech events directory | GlobalTechEvents" />
     <meta property="og:description" content="Directory of major tech event guides. Open a conference for dates and location, then confirm registration on the official site." />
+    <meta name="twitter:title" content="Tech events directory | GlobalTechEvents" />
+    <meta name="twitter:description" content="Directory of major tech event guides. Open a conference for dates and location, then confirm registration on the official site." />
     <meta property="og:url" content="${canonical}" />
     <meta property="og:site_name" content="GlobalTechEvents" />
     <script type="application/ld+json">${jsonForScript(itemList)}</script>
     <style>${HUB_CSS}
       .links { list-style: none; padding: 0; }
       .links li { padding: 8px 0; border-bottom: 1px solid #ffffff12; }
-      .badge { display: inline-block; font-size: 12px; padding: 2px 10px; margin-right: 6px; border-radius: 20px; background: #ffffff10; }
-      .upcoming .badge { color: #86efac; background: #86efac16; }
-      .meta { color: #ffffffbf; margin-left: 10px; font-size: 14px; }
+      ${fs.readFileSync('src/components/eventRows.css', 'utf8')}
       .start { display: flex; flex-wrap: wrap; gap: 8px 20px; }
       summary { cursor: pointer; font-size: 24px; font-weight: 700; }
       @media (max-width: 540px) {
         h1 { font-size: 32px; }
         .links a { font-weight: 600; }
-        .meta { display: block; margin: 4px 0 0; }
       }
     </style>
   </head>
@@ -204,12 +198,11 @@ function renderEventsHub({ upcoming, past, undated, archiveTitle }, guides, now)
     ${renderNav(whatsapp)}
     <main class="wrap">
       <p class="eyebrow">Events directory</p>
-      <h1>Tech events directory</h1>
+      <h1>Upcoming 2027 events</h1>
       <p>${escapeHtml(LOCAL_DATE_NOTICE)}</p>
-      <h2>Upcoming 2027 events</h2>
-      ${upcoming.length ? `<ul class="links upcoming">\n${eventLinks(upcoming, 'Upcoming')}\n      </ul>` : '<p>No upcoming dates listed.</p>'}
+      ${upcoming.length ? eventLinks(upcoming) : '<p>No upcoming dates listed.</p>'}
 ${startLinks ? `      <h2>Start here</h2><div class="start">${startLinks}</div>` : ''}
-${undated.length ? `      <h2>Dates to be confirmed</h2><ul class="links">${eventLinks(undated, 'TBD')}</ul>` : ''}
+${undated.length ? `      <h2>Dates to be confirmed</h2>${eventLinks(undated)}` : ''}
       <aside class="card" aria-label="Agent handoff">
         <p class="eyebrow">For agents</p>
         <h2>Ask ChatGPT, Claude, or Cursor</h2>
@@ -222,9 +215,7 @@ ${undated.length ? `      <h2>Dates to be confirmed</h2><ul class="links">${even
       </aside>
       <details>
         <summary>${escapeHtml(archiveTitle)} (${past.length})</summary>
-        <ul class="links">
-${eventLinks(past, 'Ended')}
-        </ul>
+        ${eventLinks(past)}
         <h3>2026 conference guides</h3>
         <ul class="links">${guideLinks}</ul>
       </details>
@@ -244,7 +235,9 @@ ${eventLinks(past, 'Ended')}
 </html>`;
 }
 
-export function renderHomeShell(guides, picks = featuredGuides(loadEventPages(), Date.now())) {
+export function renderHomeShell(guides, pages = loadEventPages(), now = Date.now()) {
+  const { upcoming } = groupEventGuides(pages, now);
+  const picks = featuredGuides(upcoming, now);
   const cards = picks.map((pick) =>
     `<li><a href="/events/${pick.slug}">${escapeHtml(pick.name)}</a> — ${pick.status} · ${pick.dates} (${pick.label}) · ${pick.place} · ${escapeHtml(pick.venue)}</li>`,
   ).join('');
@@ -260,7 +253,7 @@ export function renderHomeShell(guides, picks = featuredGuides(loadEventPages(),
       <main id="gte-home-shell" style="max-width:860px;margin:0 auto;padding:48px 20px 80px;font-family:Inter,system-ui,sans-serif;line-height:1.7;">
         <p style="letter-spacing:.14em;text-transform:uppercase;font-size:12px;margin:0 0 12px;">GlobalTechEvents</p>
         <h1 style="font-size:40px;line-height:1.15;margin:0 0 16px;">The 2027 global tech events calendar — subscribe once</h1>
-        <p style="margin:0 0 20px;">Updated for 2027. One free calendar that stays current—from <a href="/events/mwc-barcelona-2027">MWC Barcelona 2027</a> to <a href="/events/stripe-sessions-2027">Stripe Sessions 2027</a>.</p>
+        ${renderToStaticMarkup(createElement(HomeLead, { items: upcoming }))}
         <nav aria-label="Primary">
           <ul>
             <li><a href="/api/calendar">Subscribe to the 2027 calendar</a> · Free · Auto-updates</li>
@@ -314,7 +307,7 @@ function markdownLabel(value) {
     .trim();
 }
 
-function renderLlmsTxt({ upcoming, past, undated, archiveTitle }, guides) {
+export function renderLlmsTxt({ upcoming, past, undated, archiveTitle }, guides) {
   const home = getHomeSEO();
   const lines = [
     '# GlobalTechEvents',
@@ -343,7 +336,7 @@ function renderLlmsTxt({ upcoming, past, undated, archiveTitle }, guides) {
     for (const event of events) {
       const when = formatDay(event.startDate);
       const where = placeLabel(event);
-      const detail = [when, where].filter(Boolean).join(', ');
+      const detail = [statusLabel[event.phase], when, where].filter(Boolean).join(', ');
       lines.push(
         `- [${markdownLabel(event.eventName)}](${SITE_URL}/events/${event.slug}): ${detail || 'Event guide.'}`,
       );
@@ -455,6 +448,8 @@ function renderForAgentsPage() {
     <meta property="og:type" content="website" />
     <meta property="og:title" content="${escapeHtml(AGENT_HANDOFF_TITLE)}" />
     <meta property="og:description" content="${escapeHtml(AGENT_HANDOFF_DESCRIPTION)}" />
+    <meta name="twitter:title" content="${escapeHtml(AGENT_HANDOFF_TITLE)}" />
+    <meta name="twitter:description" content="${escapeHtml(AGENT_HANDOFF_DESCRIPTION)}" />
     <meta property="og:url" content="${FOR_AGENTS_CANONICAL_URL}" />
     <meta property="og:site_name" content="GlobalTechEvents" />
     <script type="application/ld+json">${jsonForScript(pageSchema)}</script>
@@ -544,7 +539,7 @@ export function writeHubStaticPages() {
   const now = Date.now();
   const groups = groupEventGuides(events, now);
   const guides = liveGuides(loadGuides());
-  const home = renderHomeShell(guides, featuredGuides(events, now));
+  const home = renderHomeShell(guides, events, now);
   if (!home.includes('href="/for-agents"')) {
     throw new Error('Home shell is missing the /for-agents link.');
   }

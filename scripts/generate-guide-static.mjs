@@ -181,6 +181,8 @@ function renderGuidePage(guide) {
     <meta property="og:type" content="article" />
     <meta property="og:title" content="${escapeHtml(guide.title)}" />
     <meta property="og:description" content="${escapeHtml(guide.metaDescription || guide.description || '')}" />
+    <meta name="twitter:title" content="${escapeHtml(guide.title)}" />
+    <meta name="twitter:description" content="${escapeHtml(guide.metaDescription || guide.description || '')}" />
     <meta property="og:url" content="${canonical}" />
     <meta property="og:site_name" content="GlobalTechEvents" />
     ${schemas}
@@ -272,6 +274,9 @@ function renderGuidesIndex(guides) {
     <link rel="canonical" href="${canonical}" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Guides | GlobalTechEvents" />
+    <meta property="og:description" content="Evergreen compare and best-of guides for major tech events. Draft shells are labeled and are not published rankings." />
+    <meta name="twitter:title" content="Guides | GlobalTechEvents" />
+    <meta name="twitter:description" content="Evergreen compare and best-of guides for major tech events. Draft shells are labeled and are not published rankings." />
     <meta property="og:url" content="${canonical}" />
     <style>
       :root { color-scheme: dark; }

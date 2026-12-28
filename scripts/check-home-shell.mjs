@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { renderHomeShell } from './generate-hub-static.mjs';
+import 'tsx/esm';
 import { getHomeSEO } from '../src/utils/seo.ts';
 import { classifyEvent, featuredGuides, groupEventGuides, selectActiveEvents } from '../src/utils/eventSchedule.ts';
 
 const guides = [
   { slug: 'best-ai-conferences-2026', title: 'Best AI conferences 2026' },
 ];
+const { renderHomeShell } = await import('./generate-hub-static.mjs');
 
 function assertCrawlableShell(html, label) {
   assert.match(
@@ -14,7 +15,7 @@ function assertCrawlableShell(html, label) {
     /<h1[^>]*>The 2027 global tech events calendar — subscribe once<\/h1>/,
     `${label} must keep the home H1 in the HTML`,
   );
-  for (const href of ['/api/calendar', '/events', '/guides', '/resources', '/for-agents', '/events/mwc-barcelona-2027', '/events/stripe-sessions-2027']) {
+  for (const href of ['/api/calendar', '/events', '/guides', '/resources', '/for-agents']) {
     assert.ok(html.includes(`href="${href}"`), `${label} must keep href="${href}" in the HTML`);
   }
   assert.doesNotMatch(html, /href="\/events\/[^"]*-2026"/);
@@ -45,7 +46,8 @@ function assertOtherRoutesStillStripShell(html, label) {
   );
 }
 
-const generated = renderHomeShell(guides);
+const generated = renderHomeShell(guides, undefined, Date.parse('2027-01-01T12:00:00Z'));
+assert.match(generated, /href="\/events\/mwc-barcelona-2027".*href="\/events\/stripe-sessions-2027"/);
 assertCrawlableShell(generated, 'renderHomeShell');
 assertHiddenBeforeParseWhenScripting(generated, 'renderHomeShell');
 assertOtherRoutesStillStripShell(generated, 'renderHomeShell');
@@ -56,6 +58,9 @@ assert.ok(
 
 const indexHtml = fs.readFileSync('index.html', 'utf8');
 const home = getHomeSEO();
+for (const link of renderHomeShell(guides).matchAll(/href="\/events\/[^"]+"/g)) {
+  assert.ok(indexHtml.includes(link[0]), `Missing active detail link ${link[0]}`);
+}
 assert.ok(indexHtml.includes(`<title>${home.title}</title>`));
 assert.ok(indexHtml.includes(`<meta name="description" content="${home.description}"`));
 assertCrawlableShell(indexHtml, 'index.html');

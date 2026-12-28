@@ -47,10 +47,11 @@ const FeaturedEvents: React.FC<FeaturedEventsProps> = ({ events, now, preview, o
           </a>
         ))}
         {featuredEvents.map((event) => (
-            <div
+            <button
+              type="button"
               key={event.id}
               onClick={() => onEventClick(event)}
-              className="group glass-panel p-5 sm:p-6 cursor-pointer hover:border-primary/30 transition-all active:scale-[0.99]"
+              className="text-left group glass-panel p-5 sm:p-6 cursor-pointer hover:border-primary/30 transition-all active:scale-[0.99]"
             >
               <span className="inline-block rounded-full bg-emerald-400/10 text-emerald-300 text-xs px-3 py-1 mb-3">
                 {event.status === 'live' ? 'Live' : 'Upcoming'}
@@ -102,7 +103,7 @@ const FeaturedEvents: React.FC<FeaturedEventsProps> = ({ events, now, preview, o
                   ))}
                 </div>
               )}
-            </div>
+            </button>
         ))}
       </div>
     </div>

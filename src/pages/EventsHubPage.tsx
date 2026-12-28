@@ -3,7 +3,8 @@ import { ArrowUpRight, Mail, Send, Sparkles } from 'lucide-react';
 import { submitEventSubmission, submitNewsletterSignup } from '../api/leadForms';
 import { ALL_SEO_EVENT_PAGES } from '../data/seoEventPages';
 import { evaluateGuidePublishGate, listGuides } from '../content/guides';
-import { featuredGuides, formatGuideDates, groupEventGuides, LOCAL_DATE_NOTICE } from '../utils/eventSchedule';
+import { EventRows } from '../components/EventRows';
+import { featuredGuides, groupEventGuides, LOCAL_DATE_NOTICE } from '../utils/eventSchedule';
 import { createEventSlug, trackCustomEvent, trackOutboundClick } from '../utils/analytics';
 import CopyAgentPromptButton from '../components/CopyAgentPromptButton';
 import { WHATSAPP_GROUP_URL } from '../config/constants';
@@ -108,7 +109,7 @@ const EventsHubPage: React.FC<EventsHubPageProps> = ({ onToast, now }) => {
 
   return (
     <div className="min-h-full bg-[#030303] text-white pt-8 sm:pt-10 pb-20">
-      <main className="max-w-6xl mx-auto px-4 sm:px-6">
+      <main className="max-w-[1000px] mx-auto px-5">
         <section className="mb-12">
           <p className="flex items-center gap-2 text-primary-light text-xs uppercase tracking-[0.2em] mb-3">
             <Sparkles size={14} /> Events directory
@@ -116,44 +117,7 @@ const EventsHubPage: React.FC<EventsHubPageProps> = ({ onToast, now }) => {
           <h1 className="text-4xl sm:text-5xl font-serif italic mb-4 leading-tight">Upcoming 2027 events</h1>
           <p className="text-white/75 leading-relaxed mb-8">{LOCAL_DATE_NOTICE}</p>
           {!upcoming.length && <p>No upcoming dates listed.</p>}
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {upcoming.map((eventItem) => (
-              <article key={eventItem.slug} className="glass-panel p-5 flex flex-col gap-4">
-                <div>
-                  <span className="inline-block rounded-full bg-emerald-400/10 text-emerald-300 text-xs px-3 py-1 mb-3">Upcoming</span>
-                  <p className="text-primary-light text-sm mb-2">{formatGuideDates(eventItem.startDate, eventItem.endDate)}</p>
-                  <p className="text-white/45 text-xs uppercase tracking-[0.18em] mb-2">
-                    {eventItem.city} · {eventItem.format}
-                  </p>
-                  <h2 className="text-xl font-semibold text-white mb-2">{eventItem.eventName}</h2>
-                  <p className="text-white/65 text-sm leading-relaxed">{eventItem.metaDescription}</p>
-                </div>
-                <div className="mt-auto flex flex-col gap-3">
-                  <a
-                    href={`/events/${eventItem.slug}`}
-                    className="btn-primary inline-flex items-center justify-center gap-2"
-                  >
-                    View Event Guide <ArrowUpRight size={16} />
-                  </a>
-                  <button
-                    onClick={() => {
-                      trackOutboundClick({
-                        sourcePage,
-                        pageType: 'events_hub',
-                        targetUrl: eventItem.officialUrl,
-                        eventSlug: eventItem.slug,
-                        ctaLabel: 'Top Event Official Website',
-                      });
-                      window.open(eventItem.officialUrl, '_blank', 'noopener,noreferrer');
-                    }}
-                    className="btn-secondary inline-flex items-center justify-center gap-2"
-                  >
-                    Official Website <ArrowUpRight size={16} />
-                  </button>
-                </div>
-              </article>
-            ))}
-          </div>
+          <EventRows items={upcoming} />
         </section>
 
         {picks.length > 0 && (
@@ -164,9 +128,12 @@ const EventsHubPage: React.FC<EventsHubPageProps> = ({ onToast, now }) => {
             </div>
           </section>
         )}
-        {undated.map(item => (
-          <p key={item.slug} className="mb-3">TBD · <a href={`/events/${item.slug}`} className="underline">{item.eventName}</a></p>
-        ))}
+        {undated.length > 0 && (
+          <section className="mb-10">
+            <h2 className="text-3xl font-serif italic mb-4">Dates to be confirmed</h2>
+            <EventRows items={undated} />
+          </section>
+        )}
         <section className="mb-10 flex flex-col sm:flex-row sm:flex-wrap gap-3">
           <button onClick={handleWhatsAppClick} className="btn-primary inline-flex items-center justify-center gap-2">
             Join WhatsApp <ArrowUpRight size={18} />
@@ -183,17 +150,9 @@ const EventsHubPage: React.FC<EventsHubPageProps> = ({ onToast, now }) => {
           <CopyAgentPromptButton className="btn-secondary" />
           <a href="/for-agents" className="underline">Open handoff page</a>
         </section>
-        <details className="mb-12 glass-panel p-6">
+        <details className="mb-12">
           <summary className="text-2xl font-serif italic cursor-pointer">{archiveTitle} ({past.length})</summary>
-          <ul className="divide-y divide-white/10 mt-4">
-            {past.map(item => (
-              <li key={item.slug} className="flex flex-wrap gap-3 py-3 items-center">
-                <span className="text-xs rounded-full px-3 py-1 bg-white/10">Ended</span>
-                <a href={`/events/${item.slug}`} className="text-primary-light underline">{item.eventName}</a>
-                <span className="text-sm text-white/70">{formatGuideDates(item.startDate, item.endDate)}</span>
-              </li>
-            ))}
-          </ul>
+          <EventRows items={past} />
           <h3 className="text-xl mt-6 mb-3">2026 conference guides</h3>
           {guides.map(guide => (
             <a key={guide.slug} className="block underline mb-2" href={`/guides/${guide.slug}`}>{guide.title}</a>

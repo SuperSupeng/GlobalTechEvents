@@ -6,6 +6,7 @@ import App from './App.tsx'
 import './index.css'
 import { WHATSAPP_GROUP_URL } from './config/constants'
 import AnalyticsScripts from './components/AnalyticsScripts'
+import { isIsolatedPreview } from './config/preview'
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -40,9 +41,9 @@ if (typeof window !== 'undefined') {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>
-      <AnalyticsScripts />
+      {!isIsolatedPreview && <AnalyticsScripts />}
       <App />
-      <Analytics />
+      {!isIsolatedPreview && <Analytics />}
     </QueryClientProvider>
   </React.StrictMode>,
 )

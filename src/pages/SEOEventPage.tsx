@@ -199,7 +199,7 @@ const SEOEventPage: React.FC<SEOEventPageProps> = ({ page, onBackHome, onToast }
             {links.map((link) => (
               <li key={link.label}>
                 {link.downloadIcs ? (
-                  <button type="button" className="text-link" onClick={downloadCalendarFile}>
+                  <button type="button" data-download-ics="true" className="text-link" onClick={downloadCalendarFile}>
                     Download .ics
                   </button>
                 ) : (

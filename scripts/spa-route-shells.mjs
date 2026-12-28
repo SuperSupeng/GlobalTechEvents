@@ -41,6 +41,11 @@ export function renderSpaRouteShell(indexHtml, route) {
     `<meta property="og:description" content="${escapeHtml(route.description)}" />`,
     'og:description',
   );
+  html = replaceOnce(html, /<meta property="og:url" content="[^"]*" \/>/, `<meta property="og:url" content="${route.href}" />`, 'og:url');
+  for (const field of ['title', 'description']) {
+    html = replaceOnce(html, new RegExp(`<meta name="twitter:${field}" content="[^"]*" />`),
+      `<meta name="twitter:${field}" content="${escapeHtml(route[field])}" />`, `twitter:${field}`);
+  }
   const canonical = `<link rel="canonical" href="${route.href}" />`;
   if (!CANONICAL_TAG.test(html)) throw new Error('index.html is missing the homepage canonical');
   html = html.replace(CANONICAL_TAG, canonical);

@@ -58,22 +58,66 @@ export function formatGuideDates(start: string, end: string) {
   return `${date(start, start.slice(0, 4) !== end.slice(0, 4))} – ${date(end, true)}`;
 }
 
-// Guide dates are inclusive calendar days. Do not infer session timestamps from them.
-export function groupEventGuides(pages: SEOEventPageData[], now: number) {
-  const today = new Date(now).toISOString().slice(0, 10);
-  const upcoming: SEOEventPageData[] = [];
-  const past: SEOEventPageData[] = [];
-  const undated: SEOEventPageData[] = [];
-  for (const page of pages) {
-    if (!isDate(page.startDate) || !isDate(page.endDate) || page.endDate < page.startDate) {
-      undated.push(page);
-    } else if (page.endDate < today) {
-      past.push(page);
-    } else {
-      upcoming.push(page);
-    }
+// Organizer-confirmed local date ranges for the four approved 2027 guides only.
+// A catalog edit to either date requires fresh confirmation before promotion.
+const verifiedGuides = [
+  { slug: 'nrf-2027', start: '2027-01-10', end: '2027-01-12', zone: 'America/New_York', label: 'EST, UTC-5', place: 'New York City, NY, USA', venue: 'Jacob K. Javits Convention Center' },
+  { slug: 'mwc-barcelona-2027', start: '2027-03-01', end: '2027-03-04', zone: 'Europe/Madrid', label: 'CET, UTC+1', place: 'Barcelona, Spain', venue: 'Fira Gran Via' },
+  { slug: 'token2049-dubai-2027', start: '2027-04-21', end: '2027-04-22', zone: 'Asia/Dubai', label: 'GST, UTC+4', place: 'Dubai, UAE', venue: 'Madinat Jumeirah' },
+  { slug: 'stripe-sessions-2027', start: '2027-05-04', end: '2027-05-06', zone: 'America/Los_Angeles', label: 'PDT, UTC-7', place: 'San Francisco, CA, USA', venue: 'Moscone North & South' },
+];
+
+type Guide = SEOEventPageData & { timezone?: string | null; status?: string };
+export type DatedGuide = Guide & { phase: ReturnType<typeof classifyEvent> };
+export const statusLabel = { live: 'Live', upcoming: 'Upcoming', ended: 'Ended', tbd: 'TBD', unverified: 'Unverified' };
+
+function confirmedRange(page: Guide) {
+  return verifiedGuides.find(range => range.slug === page.slug && range.start === page.startDate && range.end === page.endDate);
+}
+
+// Convert real instants to the same calendar days used by date-only guides.
+export function venueDay(time: number | string, zone: string) {
+  if (!zone) return null;
+  try {
+    return new Intl.DateTimeFormat('sv-SE', { timeZone: zone }).format(
+      typeof time === 'number' ? time : instant(time),
+    );
+  } catch {
+    return null;
   }
-  const byStart = (a: SEOEventPageData, b: SEOEventPageData) =>
+}
+
+// Printed dates include the entire final day in the venue's time zone.
+// Singapore is a single-zone venue. Its directory entry is not an editorial pick.
+export function guideStatus(page: Guide, now: number): DatedGuide['phase'] {
+  const status = page.status?.toLowerCase();
+  if (status === 'postponed' || status === 'tbd') return 'tbd';
+  if (status === 'ended') return 'ended';
+  if (status && status !== 'upcoming' && status !== 'live') return 'unverified';
+  const { startDate, endDate } = page;
+  if (!isDate(startDate) || !isDate(endDate) || startDate > endDate) return 'unverified';
+  const zone = page.timezone === undefined
+    ? confirmedRange(page)?.zone ?? (page.country === 'Singapore' ? 'Asia/Singapore' : undefined)
+    : page.timezone;
+  if (!zone) {
+    // Legacy pages without a zone can only be archived once the date has ended everywhere.
+    return endDate < new Date(now - 12 * 3_600_000).toISOString().slice(0, 10) ? 'ended' : 'unverified';
+  }
+  const localDate = venueDay(now, zone);
+  if (!localDate) return 'unverified';
+  return localDate > endDate ? 'ended' : localDate < startDate ? 'upcoming' : 'live';
+}
+
+export function groupEventGuides(pages: Guide[], now: number) {
+  const upcoming: DatedGuide[] = [];
+  const past: DatedGuide[] = [];
+  const undated: DatedGuide[] = [];
+  for (const page of pages) {
+    const phase = guideStatus(page, now);
+    const group = phase === 'ended' ? past : phase === 'live' || phase === 'upcoming' ? upcoming : undated;
+    group.push({ ...page, phase });
+  }
+  const byStart = (a: DatedGuide, b: DatedGuide) =>
     a.startDate.localeCompare(b.startDate) || a.eventName.localeCompare(b.eventName);
   const archiveYear = past[0]?.startDate.slice(0, 4);
   return {
@@ -85,23 +129,12 @@ export function groupEventGuides(pages: SEOEventPageData[], now: number) {
   };
 }
 
-// Organizer-confirmed local date ranges for the four approved 2027 guides only.
-// A catalog edit to either date requires fresh confirmation before promotion.
-const verifiedGuides = [
-  { slug: 'nrf-2027', start: '2027-01-10', end: '2027-01-12', zone: 'America/New_York', label: 'EST, UTC-5', place: 'New York City, NY, USA', venue: 'Jacob K. Javits Convention Center' },
-  { slug: 'mwc-barcelona-2027', start: '2027-03-01', end: '2027-03-04', zone: 'Europe/Madrid', label: 'CET, UTC+1', place: 'Barcelona, Spain', venue: 'Fira Gran Via' },
-  { slug: 'token2049-dubai-2027', start: '2027-04-21', end: '2027-04-22', zone: 'Asia/Dubai', label: 'GST, UTC+4', place: 'Dubai, UAE', venue: 'Madinat Jumeirah' },
-  { slug: 'stripe-sessions-2027', start: '2027-05-04', end: '2027-05-06', zone: 'America/Los_Angeles', label: 'PDT, UTC-7', place: 'San Francisco, CA, USA', venue: 'Moscone North & South' },
-];
-
-export function featuredGuides(pages: SEOEventPageData[], now: number) {
-  return verifiedGuides.flatMap(({ slug, start, end, zone, label, place, venue }) => {
-    const page = pages.find(item => item.slug === slug);
-    if (!page || page.startDate !== start || page.endDate !== end) return [];
-    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: zone }).format(now);
-    if (end < today) return [];
+export function featuredGuides(pages: Guide[], now: number) {
+  return groupEventGuides(pages, now).upcoming.flatMap(page => {
+    const range = confirmedRange(page);
+    if (!range || (page.timezone !== undefined && page.timezone !== range.zone)) return [];
+    const { slug, start, end, label, place, venue } = range;
     const name = slug === 'nrf-2027' ? "NRF 2027: Retail's Big Show" : page.eventName;
-    const dates = formatGuideDates(start, end);
-    return [{ slug, name, start, dates, label, place, venue, status: start > today ? 'Upcoming' : 'In progress' }];
-  }).sort((a, b) => a.start.localeCompare(b.start));
+    return [{ slug, name, start, dates: formatGuideDates(start, end), label, place, venue, status: statusLabel[page.phase] }];
+  });
 }

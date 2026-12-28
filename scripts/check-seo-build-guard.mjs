@@ -1,0 +1,44 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+// Exercise the regular generator entrypoint, with no network or repository writes.
+const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'gte-seo-guard-'));
+const generator = new URL('./generate-seo-static-pages.mjs', import.meta.url).href;
+const row = { id: 'test-001', title: 'Synthetic conference', timezone: 'UTC',
+  start_time: '2027-02-12T09:00:00Z', end_time: '2027-02-12T10:00:00Z' };
+try {
+  for (const file of ['src/data/seoEventPages.ts', 'src/data/generatedSEOEventPages.json', 'src/config/constants.ts', 'public/events']) {
+    fs.cpSync(file, path.join(scratch, file), { recursive: true });
+  }
+  for (const [label, rows, range, expected] of [
+    ['empty', [], '*/0', /empty, partial or uncounted/],
+    ['truncated', [row], '0-0/2', /empty, partial or uncounted/],
+    ['missing history', [row], '0-0/1', /[1-9]\d* missing existing slugs/],
+  ]) {
+    const test = `
+      import fs from 'node:fs';
+      process.chdir(${JSON.stringify(scratch)});
+      for (const method of ['mkdirSync', 'rmSync', 'writeFileSync']) {
+        fs[method] = () => { throw Error('Unexpected write via ' + method); };
+      }
+      globalThis.fetch = async () => new Response(${JSON.stringify(JSON.stringify(rows))}, {
+        headers: { 'content-range': '${range}' },
+      });
+      await import('${generator}');
+    `;
+    const result = spawnSync(process.execPath, ['--import=tsx', '--input-type=module', '-e', test], {
+      encoding: 'utf8',
+      env: { ...process.env, VITE_SUPABASE_URL: 'http://127.0.0.1:1', VITE_SUPABASE_ANON_KEY: 'test', VITE_GTE_ISOLATED_PREVIEW: '0' },
+    });
+    assert.equal(result.status, 1, result.stderr);
+    const message = result.stderr.match(/SEO build stopped: .*No files changed\./)?.[0];
+    assert.ok(message, result.stderr);
+    assert.match(message, expected);
+    console.log(`PASS build:seo ${label} | exit 1 | ${message}`);
+  }
+} finally {
+  fs.rmSync(scratch, { recursive: true, force: true });
+}

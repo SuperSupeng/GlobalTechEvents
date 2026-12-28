@@ -47,7 +47,7 @@ const EventCard: React.FC<EventCardProps> = ({ event, onClick }) => {
               </span>
             ) : (
               <span className="flex items-center gap-1.5 text-[10px] font-bold text-primary-light uppercase tracking-widest bg-primary/10 px-2.5 py-1 rounded-full border border-primary/20 truncate max-w-[180px]">
-                <MapPin size={11} /> <span className="truncate">{event.location?.city || 'Offline'}</span>
+                <MapPin size={11} /> <span className="truncate">{event.location?.city || 'In person'}</span>
               </span>
             )}
             <span className="text-[10px] font-bold text-white/40 uppercase tracking-widest bg-white/[0.03] px-2.5 py-1 rounded-full border border-white/[0.05] truncate max-w-[150px]">

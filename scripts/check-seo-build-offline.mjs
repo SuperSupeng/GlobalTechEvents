@@ -66,12 +66,33 @@ const seoul = { ...row('001', 'Stripe Sessions 2027', '2027-02-09', '2027-02-10'
   location: { city: 'Seoul' }, links: { officialSite: 'https://seoul.invalid' } };
 const changed = rows.map(event => event.id === 'ces-2027' ? { ...event, location: {} }
   : event.id === 'nrf-2027' ? { ...event, start_time: '2027-01-09T00:00:00Z' } : event);
+// The old UTC prefixes identify the same edition even when a precise instant
+// lands on a different venue day. These are synthetic, not production times.
+const shifted = new Map([
+  ['techgala-japan-2026', ['Asia/Tokyo', '2026-01-26T15:00:00Z', '2026-01-29T14:59:59Z', '2026-01-27', '2026-01-29']],
+  ['startup-day-2026', ['Europe/Tallinn', '2026-01-27T22:00:00Z', '2026-01-30T21:59:59Z', '2026-01-28', '2026-01-30']],
+  ['web-summit-qatar-2026', ['Asia/Qatar', '2026-01-31T21:00:00Z', '2026-02-04T20:59:59Z', '2026-02-01', '2026-02-04']],
+  ['africa-tech-summit-nairobi-2026', ['Africa/Nairobi', '2026-02-10T21:00:00Z', '2026-02-12T20:59:59Z', '2026-02-11', '2026-02-12']],
+  ['tech-week-sf-2026', ['America/Los_Angeles', '2026-10-05T07:00:00Z', '2026-10-12T06:59:59Z', '2026-10-05', '2026-10-11']],
+]);
+const batch = new Set(history.slice(0, 57).map(p => p.slug));
 const variants = {
+  missing: rows.filter(event => event !== tokyo),
+  filtered: rows.filter(event => event.status !== 'ended'),
+  collapsed: rows.filter(event => !batch.has(event.id)),
+  mismatched: rows.map(event => batch.has(event.id) ? { ...event, links: osaka.links } : event),
+  legacy: rows.map(event => {
+    if (!shifted.has(event.id)) return event;
+    const [timezone, start_time, end_time] = shifted.get(event.id);
+    return { ...event, timezone, start_time, end_time, links: { source: event.links.officialSite } };
+  }),
   replacement: rows.map(event => event === tokyo ? { ...tokyo, id: '2027',
     start_time: '2027-02-11T00:00:00Z', end_time: '2027-02-11T23:59:59Z' } : event),
   ambiguous: [...rows, { ...tokyo, id: 'duplicate' }],
   wrongCity: rows.map(event => event === tokyo ? { ...tokyo, location: osaka.location } : event),
   wrongHost: rows.map(event => event === tokyo ? { ...tokyo, links: osaka.links } : event),
+  wrongDay: rows.map(event => event === tokyo ? { ...tokyo,
+    start_time: '2026-01-26T01:00:00Z', end_time: '2026-01-26T09:00:00Z', timezone: 'Asia/Tokyo' } : event),
   clash: [osaka, seoul, ...rows],
   reversedClash: [osaka, seoul, ...rows].reverse(),
   changed,
@@ -84,7 +105,7 @@ const server = http.createServer((req, res) => {
   assert.equal(params.get('order'), 'start_time.asc,id.asc');
   assert.equal(req.headers.prefer, 'count=exact');
   const [from, to] = req.headers.range.split('-').map(Number);
-  const data = scenario === 'empty' ? [] : scenario === 'missing' ? rows.filter(r => r.id !== history[0].slug)
+  const data = scenario === 'empty' ? []
     : scenario === 'reordered' ? rows.toReversed() : variants[scenario] ?? rows;
   const page = data.slice(from, to + 1);
   let total = data.length;
@@ -123,7 +144,7 @@ async function build(label, expectedError) {
     assert.match(output, expectedError);
     assert.doesNotMatch(output, /Unexpected write/);
   } else {
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, Math.ceil((variants[label] ?? rows).length / 500));
     console.log(output.trim());
   }
   console.log('PASS HTTP', label, '| exit', code, '|', requests.join(', '), expectedError ? '| 0 generator writes' : '');
@@ -237,14 +258,56 @@ try {
   await build('overlap', /duplicate ID/);
   await build('inverted', /invalid venue dates/);
   await build('invalid zone', /invalid venue dates/);
-  await build('missing', /1 missing existing slugs/);
-  for (const variant of ['replacement', 'ambiguous', 'wrongCity', 'wrongHost']) {
-    await build(variant, /1 missing existing slugs.*ai-summit-tokyo/);
-  }
+  await build('filtered', /upstream history incomplete/);
+  await build('collapsed', /upstream history incomplete/);
   const original = read(catalog);
+  function resetCatalog() {
+    fs.writeFileSync(file(catalog), original);
+    fs.rmSync(file('public/events'), { recursive: true });
+    fs.cpSync('public/events', file('public/events'), { recursive: true });
+  }
+  for (const patch of [
+    { startDate: '2027-01-25', endDate: '2027-01-25' },
+    { startDate: '2027-01-25', endDate: '2027-01-25', status: 'ended' },
+    { endDate: '2026-12-29' }, { endDate: '2026-02-30' }, { city: 'TBA' }, { officialUrl: '' }, { faq: [] },
+  ]) {
+    fs.writeFileSync(file(catalog), JSON.stringify(baseline.map(p => p.slug === tokyo.id ? { ...p, ...patch } : p)));
+    await build('missing', /1 missing existing slugs.*ai-summit-tokyo/);
+  }
   fs.writeFileSync(file(catalog), JSON.stringify([...baseline, baseline[0]]));
   await build('duplicate slug', /duplicate slug/);
-  fs.writeFileSync(file(catalog), original);
+  for (const label of ['missing', 'replacement', 'ambiguous', 'wrongCity', 'wrongHost', 'wrongDay', 'mismatched', 'legacy']) {
+    resetCatalog();
+    await build(label);
+    const pages = JSON.parse(read(catalog));
+    const lookup = new Map(pages.map(p => [p.slug, p]));
+    assert.equal(lookup.size, pages.length);
+    assert.deepEqual(pages.filter(p => p.eventId).map(p => p.eventId).sort(), variants[label].map(e => e.id).sort());
+    for (const slug of bySlug.keys()) assert.ok(lookup.has(slug), slug);
+    if (label === 'legacy') {
+      for (const [slug, [, start, end, from, to]] of shifted) {
+        const p = lookup.get(slug);
+        assert.deepEqual([p.eventId, p.startTime, p.endTime, p.startDate, p.endDate], [slug, start, end, from, to]);
+        assert.ok(!lookup.has(slug + '-2'));
+      }
+      continue;
+    }
+    const past = new Set(groupEventGuides(pages, now).past.map(p => p.slug));
+    const home = read('index.html');
+    const sitemap = read('public/sitemap.xml');
+    const archive = read('public/llms.txt').split('## Past')[1];
+    for (const slug of label === 'mismatched' ? batch : [tokyo.id]) {
+      assert.deepEqual(lookup.get(slug), { ...bySlug.get(slug), status: 'ended' });
+      assert.ok(past.has(slug));
+      assert.ok(!home.includes('/events/' + slug + '"'));
+      assert.ok(sitemap.includes('/events/' + slug + '</loc>'));
+      assert.ok(archive.includes('/events/' + slug + '): Ended,'));
+    }
+    if (label !== 'missing') assert.ok(lookup.get(tokyo.id + '-2')?.eventId);
+    if (label === 'ambiguous') assert.ok(lookup.get(tokyo.id + '-3')?.eventId);
+  }
+  console.log('PASS UTC prefix migration, 57 historical conflicts archived, pruned and ambiguous pages retain original identity');
+  resetCatalog();
   await build('complete');
   const first = verify();
   await build('reordered');
@@ -261,11 +324,7 @@ try {
   // Restore only the temporary input catalog and generated directory for first sync.
   let saved;
   for (const [label, clean] of [['clash', true], ['reversedClash', true], ['clash', false]]) {
-    if (clean) {
-      fs.writeFileSync(file(catalog), original);
-      fs.rmSync(file('public/events'), { recursive: true });
-      fs.cpSync('public/events', file('public/events'), { recursive: true });
-    }
+    if (clean) resetCatalog();
     await build(label);
     checkDetail(tokyo.id, tokyo.id, 'Tokyo', tokyo.links.officialSite, '2026-01-25', '2026-01-25', /January 25/);
     checkDetail(tokyo.id + '-2', osaka.id, 'Osaka', osaka.links.source, '2026-01-25', '2026-01-25', /January 25/);

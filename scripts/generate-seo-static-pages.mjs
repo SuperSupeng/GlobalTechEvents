@@ -5,7 +5,7 @@ import { ensureGuidesInExistingSitemap, indexableAuthorUrls, indexableGuideUrls,
 import { validateCatalog, writeHubStaticPages } from './generate-hub-static.mjs';
 import { ensureShellsInExistingSitemap, indexableShellUrls, writeIndexableShells } from './generate-indexable-shells.mjs';
 import { indexableRecapUrls } from '../src/content/recaps/pages.ts';
-import { guideTitles, normalizeEventTitle, venueSchedule } from '../src/utils/eventSchedule.ts';
+import { guideStatus, guideTitles, normalizeEventTitle, venueSchedule } from '../src/utils/eventSchedule.ts';
 
 const SOURCE = path.resolve('src/data/seoEventPages.ts');
 const GENERATED_SOURCE = path.resolve('src/data/generatedSEOEventPages.json');
@@ -240,20 +240,44 @@ function sourceHost(value) {
   }
 }
 
-function matchesIdentity(page, { event, fields }) {
+function matchesIdentity(page, { event, fields }, legacy = false) {
   const online = event.format === 'online';
   const city = online ? 'Online' : event.location?.city;
   const country = event.location?.country?.trim();
   const host = sourceHost(event.links?.officialSite || event.links?.source);
-  return fields.startDate === page.startDate && fields.endDate === page.endDate
-    && online === (page.format === 'online')
+  const venueDates = fields.startDate === page.startDate && fields.endDate === page.endDate;
+  // The original generator saved both timestamp prefixes, before venue projection.
+  // Replay that exact conversion only for a historical, unbound generic page.
+  const legacyDates = legacy && !page.startTime && !page.endTime && !fields.isWholeDayPlaceholder
+    && page.startDate === event.start_time.slice(0, 10) && page.endDate === event.end_time.slice(0, 10)
+    && page.format === (event.format || 'offline') && (online || !!country);
+  return (venueDates || legacyDates) && online === (page.format === 'online')
     && typeof city === 'string' && !!city.trim() && city.trim().toLowerCase() === page.city.trim().toLowerCase()
     && (online || !country || country.toLowerCase() === page.country.trim().toLowerCase())
     && !!host && host === sourceHost(page.officialUrl);
 }
 
+function isPublishedHistory(page, now) {
+  // Require valid dates that have ended even in UTC-12, independently of a
+  // possibly stale status (an "ended" flag alone cannot archive future dates).
+  const { startDate, endDate } = page;
+  const text = value => typeof value === 'string' && !!value.trim();
+  return guideStatus({ startDate, endDate }, now) === 'ended' && guideStatus(page, now) === 'ended'
+    && [page.eventName, page.shortName, page.city, page.country, page.seoTitle, page.metaDescription,
+      page.whyItMatters, page.primaryKeyword].every(text)
+    && ![page.city, page.country].some(value => /^(TBA|TBD)$/i.test(value.trim()))
+    && ['offline', 'hybrid', 'online'].includes(page.format)
+    && !!sourceHost(page.officialUrl) && sourceHost(page.officialUrl) !== sourceHost(SITE_URL)
+    && [page.whoShouldAttend, page.topics, page.secondaryKeywords].every(items =>
+      Array.isArray(items) && items.length && items.every(text))
+    && Array.isArray(page.faq) && page.faq.length > 0 && page.faq.every(item => text(item?.q) && text(item?.a))
+    && fs.existsSync(path.join(EVENTS_DIR, page.slug, 'index.html'));
+}
+
 function mergePages(manualPages, events, baseline) {
   const manual = new Map(manualPages.map(page => [page.slug, page]));
+  const now = Date.now();
+  const history = new Set(baseline.filter(page => !manual.has(page.slug) && isPublishedHistory(page, now)));
   const known = new Map(baseline.map(page => [page.slug, page]));
   for (const page of manualPages) if (!known.has(page.slug)) known.set(page.slug, page);
   // Reserve all published URLs, including ones that fail to match.
@@ -278,15 +302,32 @@ function mergePages(manualPages, events, baseline) {
     if (copy && (!guideTitles(copy).has(normalizeEventTitle(row.event.title)) || !matchesIdentity(copy, row))) continue;
     row.slug = page.slug;
   }
+  const claims = new Map();
   for (const page of known.values()) {
     if (page.eventId) continue;
     const copy = manual.get(page.slug);
     const titles = copy ? guideTitles(copy) : [normalizeEventTitle(page.eventName)];
     const candidates = [...titles].flatMap(title => byTitle.get(title) ?? [])
-      .filter(row => !row.slug && matchesIdentity(copy ?? page, row));
-    // Ambiguous history fails validateCatalog before any writes. Unmatched
-    // manual guides retain their original copy and get no upstream fields.
-    if (candidates.length === 1) candidates[0].slug = page.slug;
+      .filter(row => !row.slug && matchesIdentity(copy ?? page, row,
+        history.has(page) && guideStatus(row.fields, now) === 'ended'));
+    // Require a unique match in both directions, including when the two date
+    // representations could otherwise claim the same row for different pages.
+    for (const row of candidates) {
+      claims.set(row, candidates.length === 1 && !claims.has(row) ? page.slug : null);
+    }
+  }
+  for (const [row, slug] of claims) if (slug) row.slug = slug;
+  const bound = new Set(rows.map(row => row.slug));
+  const archived = [...history].filter(page => !bound.has(page.slug));
+  if (archived.length) {
+    // A name is evidence of catalog coverage only, never of identity. Refuse
+    // a filtered feed or the disappearance of most of the historical catalog.
+    const represented = [...history].filter(page => page.eventId ? byId.has(page.eventId)
+      : byTitle.get(normalizeEventTitle(page.eventName))?.some(row => guideStatus(row.fields, now) === 'ended'));
+    if (!rows.some(row => row.fields.status === 'ended') || represented.length * 2 <= history.size) {
+      throw new Error(`SEO build stopped: upstream history incomplete (${represented.length}/${history.size} represented). No files changed.`);
+    }
+    console.log(`Preserving ${archived.length} unmatched published events in the archive.`);
   }
   const pages = rows.map(({ event, slug, faqDates, fields }) => {
     const key = slug ?? buildUniqueSlug(slugify(event.title), usedSlugs, event.id.slice(0, 8));
@@ -294,7 +335,7 @@ function mergePages(manualPages, events, baseline) {
     manual.delete(key);
     return { ...page, ...fields };
   });
-  return [...pages, ...manual.values()];
+  return [...pages, ...manual.values(), ...archived.map(page => ({ ...page, status: 'ended' }))];
 }
 
 function writeGeneratedSource(allPages) {

@@ -22,7 +22,8 @@ try {
     ['invalid timezone', [{ ...row, timezone: 'Unknown/City' }], '0-0/1', /invalid venue dates/],
     ['missing timezone', [{ ...row, timezone: null }], '0-0/1', /invalid venue dates/],
     ['inverted times', [{ ...row, start_time: row.end_time, end_time: row.start_time }], '0-0/1', /invalid venue dates/],
-    ['missing history', [row], '0-0/1', /[1-9]\d* missing existing slugs/],
+    ['missing history', [row], '0-0/1', /upstream history incomplete/],
+    ['tiny historical fragment', [{ ...row, status: 'ended' }], '0-0/1', /upstream history incomplete/],
   ]) {
     const test = `
       import fs from 'node:fs';

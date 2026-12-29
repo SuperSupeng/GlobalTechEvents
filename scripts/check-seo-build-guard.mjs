@@ -16,6 +16,11 @@ try {
   for (const [label, rows, range, expected] of [
     ['empty', [], '*/0', /empty, partial or uncounted/],
     ['truncated', [row], '0-0/2', /empty, partial or uncounted/],
+    ['wrong range', [row], '1-1/1', /empty, partial or uncounted/],
+    ['unknown count', [row], '0-0/*', /empty, partial or uncounted/],
+    ['duplicate identity', [row, row], '0-1/2', /duplicate ID/],
+    ['invalid timezone', [{ ...row, timezone: 'Unknown/City' }], '0-0/1', /invalid venue dates/],
+    ['missing timezone', [{ ...row, timezone: null }], '0-0/1', /invalid venue dates/],
     ['inverted times', [{ ...row, start_time: row.end_time, end_time: row.start_time }], '0-0/1', /invalid venue dates/],
     ['missing history', [row], '0-0/1', /[1-9]\d* missing existing slugs/],
   ]) {

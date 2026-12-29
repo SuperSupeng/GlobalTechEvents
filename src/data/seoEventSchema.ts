@@ -71,8 +71,8 @@ function buildSingleEventJsonLd(page: SEOEventPageData) {
     '@context': 'https://schema.org',
     '@type': 'Event',
     name: page.eventName,
-    startDate: `${page.startDate}T09:00:00Z`,
-    endDate: `${page.endDate}T18:00:00Z`,
+    startDate: page.isWholeDayPlaceholder ? page.startDate : page.startTime ?? `${page.startDate}T09:00:00Z`,
+    endDate: page.isWholeDayPlaceholder ? page.endDate : page.endTime ?? `${page.endDate}T18:00:00Z`,
     eventAttendanceMode: attendanceMode(page.format),
     eventStatus: 'https://schema.org/EventScheduled',
     location:

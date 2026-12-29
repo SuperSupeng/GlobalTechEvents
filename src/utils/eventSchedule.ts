@@ -20,30 +20,64 @@ function instant(value?: string | null) {
   return Date.parse(value);
 }
 
+// Only the exact UTC sentinel pair means "printed dates", not two instants.
+// Require an IANA zone so midnight follows venue DST rules, not a fixed offset.
+const venueCalendars = new Map<string, Intl.DateTimeFormat>();
+function calendar(zone: string) {
+  if (!zone || typeof zone !== 'string' || /^[+-]/.test(zone)) return null;
+  let formatter = venueCalendars.get(zone);
+  if (!formatter) {
+    try {
+      formatter = new Intl.DateTimeFormat('sv-SE', { timeZone: zone });
+      venueCalendars.set(zone, formatter);
+    } catch {
+      return null;
+    }
+  }
+  return formatter;
+}
+
+function interval(start?: string | null, end?: string | null, zone?: string | null) {
+  if (!start || !end || !zone || !calendar(zone)) return null;
+  const from = instant(start);
+  const to = instant(end);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) return null;
+  const wholeDay = /T00:00:00(?:\.000)?(?:Z|\+00:00)$/.test(start)
+    && /T23:59:59(?:\.999)?(?:Z|\+00:00)$/.test(end);
+  return { from, to, wholeDay, zone, start, end };
+}
+
+export function isWholeDayPlaceholder(start: string, end: string, zone: string) {
+  return interval(start, end, zone)?.wholeDay === true;
+}
+
 export function classifyEvent(event: Schedule, now: number): 'live' | 'upcoming' | 'ended' | 'tbd' | 'unverified' {
   const status = event.status?.trim().toLowerCase();
   if (status === 'tbd' || status === 'postponed') return 'tbd';
-  const end = instant(event.endTime);
-  const start = instant(event.startTime);
-  if (end < start) return 'unverified';
-  if (status === 'ended' || end < now) return 'ended';
-  if ((status !== 'upcoming' && status !== 'live') || !Number.isFinite(start)
-      || !Number.isFinite(end) || !event.timezone?.trim()) return 'unverified';
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: event.timezone });
-  } catch {
-    return 'unverified';
+  const range = interval(event.startTime, event.endTime, event.timezone);
+  if (!range) return 'unverified';
+  if (status === 'ended') return 'ended';
+  if (status !== 'upcoming' && status !== 'live') return 'unverified';
+  if (range.wholeDay) {
+    return calendarPhase(range.start.slice(0, 10), range.end.slice(0, 10), range.zone, now);
   }
-  return start <= now ? 'live' : 'upcoming';
+  return now > range.to ? 'ended' : now < range.from ? 'upcoming' : 'live';
 }
 
 export function selectActiveEvents(events: TechEvent[], now: number, featuredOnly = false) {
   return events.flatMap((event) => {
     const status = classifyEvent(event, now);
     if (status !== 'live' && status !== 'upcoming') return [];
-    if (featuredOnly && (event.isAllDay || !Array.isArray(event.tags) || !event.tags.includes('Featured'))) return [];
-    return [{ ...event, status } satisfies TechEvent];
+    const wholeDay = isWholeDayPlaceholder(event.startTime, event.endTime, event.timezone);
+    if (featuredOnly && (wholeDay || event.isAllDay || !Array.isArray(event.tags) || !event.tags.includes('Featured'))) return [];
+    return [{ ...event, status, ...(wholeDay && { isAllDay: true, isWholeDayPlaceholder: true }) } satisfies TechEvent];
   }).sort((a, b) => Date.parse(a.startTime) - Date.parse(b.startTime));
+}
+
+// Date-only records keep their printed date in the viewer's calendar grid.
+export function calendarDate(event: TechEvent, field: 'startTime' | 'endTime' = 'startTime') {
+  const value = event[field];
+  return new Date(event.isWholeDayPlaceholder ? value.slice(0, 10) + 'T00:00:00' : value);
 }
 
 export const LOCAL_DATE_NOTICE = "Dates are shown in local event time—confirm final dates on the organizer's official site before booking travel.";
@@ -68,7 +102,7 @@ const verifiedGuides = [
   { slug: 'stripe-sessions-2027', start: '2027-05-04', end: '2027-05-06', zone: 'America/Los_Angeles', label: 'PDT, UTC-7', place: 'San Francisco, CA, USA', venue: 'Moscone North & South' },
 ];
 
-type Guide = SEOEventPageData & { timezone?: string | null; status?: string };
+type Guide = SEOEventPageData;
 export type DatedGuide = Guide & { phase: ReturnType<typeof classifyEvent> };
 export const statusLabel = { live: 'Live', upcoming: 'Upcoming', ended: 'Ended', tbd: 'TBD', unverified: 'Unverified' };
 
@@ -76,35 +110,38 @@ function confirmedRange(page: Guide) {
   return verifiedGuides.find(range => range.slug === page.slug && range.start === page.startDate && range.end === page.endDate);
 }
 
-// Convert real instants to the same calendar days used by date-only guides.
+// Convert precise instants into the venue's calendar. Whole-day placeholders
+// already carry that calendar's dates, so never project those through UTC.
 export function venueDay(time: number | string, zone: string) {
-  if (!zone) return null;
-  try {
-    return new Intl.DateTimeFormat('sv-SE', { timeZone: zone }).format(
-      typeof time === 'number' ? time : instant(time),
-    );
-  } catch {
-    return null;
-  }
+  const value = typeof time === 'number' ? time : instant(time);
+  return Number.isFinite(value) ? calendar(zone)?.format(value) ?? null : null;
 }
 
-// Validate the actual instants before projecting them onto calendar dates.
-// The FAQ and the guide must always print the same venue-local dates.
-export function venueSchedule(start: string, end: string, zone: string) {
-  if (instant(end) < instant(start)) return null;
-  const startDate = venueDay(start, zone);
-  const endDate = venueDay(end, zone);
-  if (!startDate || !endDate || endDate < startDate) return null;
-  const fmt = new Intl.DateTimeFormat('en-US', {
-    year: 'numeric', month: 'long', day: 'numeric', timeZone: zone,
-  });
-  const faqDates = `${fmt.format(instant(start))} - ${fmt.format(instant(end))}`;
-  return { startDate, endDate, faqDates };
+function calendarPhase(start: string, end: string, zone: string, now: number): DatedGuide['phase'] {
+  const today = venueDay(now, zone);
+  if (!today) return 'unverified';
+  return today > end ? 'ended' : today < start ? 'upcoming' : 'live';
 }
+
+export function venueSchedule(start: string, end: string, zone: string) {
+  const range = interval(start, end, zone);
+  if (!range) return null;
+  const startDate = range.wholeDay ? start.slice(0, 10) : venueDay(range.from, zone);
+  const endDate = range.wholeDay ? end.slice(0, 10) : venueDay(range.to, zone);
+  if (!startDate || !endDate || endDate < startDate) return null;
+  const faqDates = `${longDate.format(new Date(startDate))} - ${longDate.format(new Date(endDate))}`;
+  return { startDate, endDate, faqDates, isWholeDayPlaceholder: range.wholeDay };
+}
+
+const longDate = new Intl.DateTimeFormat('en-US', {
+  year: 'numeric', month: 'long', day: 'numeric', timeZone: 'UTC',
+});
 
 // Printed dates include the entire final day in the venue's time zone.
 // Singapore is a single-zone venue. Its directory entry is not an editorial pick.
 export function guideStatus(page: Guide, now: number): DatedGuide['phase'] {
+  // Synced guides retain the source instants as well as their printed dates.
+  if (page.startTime !== undefined || page.endTime !== undefined) return classifyEvent(page, now);
   const status = page.status?.toLowerCase();
   if (status === 'postponed' || status === 'tbd') return 'tbd';
   if (status === 'ended') return 'ended';
@@ -118,9 +155,7 @@ export function guideStatus(page: Guide, now: number): DatedGuide['phase'] {
     // Legacy pages without a zone can only be archived once the date has ended everywhere.
     return endDate < new Date(now - 12 * 3_600_000).toISOString().slice(0, 10) ? 'ended' : 'unverified';
   }
-  const localDate = venueDay(now, zone);
-  if (!localDate) return 'unverified';
-  return localDate > endDate ? 'ended' : localDate < startDate ? 'upcoming' : 'live';
+  return calendarPhase(startDate, endDate, zone, now);
 }
 
 export function groupEventGuides(pages: Guide[], now: number) {

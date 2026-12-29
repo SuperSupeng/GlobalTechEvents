@@ -70,7 +70,7 @@ for (const invalid of [{ end_time: '2026-12-31T22:00:00Z' }, { timezone: '' }]) 
         select() { return this; }, in() { return this; }, order() { return this; },
         gte(field, value) { assert.equal(field, 'end_time'); cutoff = Date.parse(value); return this; },
         range(from, to) {
-          assert.equal(cutoff, now, 'end_time filter must precede range');
+          assert.equal(cutoff, now - 14 * 3_600_000, 'buffered end_time filter must precede range');
           ranges.push([from, to]);
           return { data: rows.filter(row => Date.parse(row.end_time) >= cutoff).slice(from, to + 1) };
         },
@@ -81,7 +81,7 @@ for (const invalid of [{ end_time: '2026-12-31T22:00:00Z' }, { timezone: '' }]) 
   assert.deepEqual(result.map(item => item.id), ['101']);
   assert.deepEqual(ranges, invalid.end_time ? [[0, 99]] : [[0, 99], [100, 199]]);
 }
-console.log('PASS 6 | end_time >= now before range | 100 ended → row 101 on first page, 100 invalid zones → row 101 on second page');
+console.log('PASS 6 | end_time >= now - 14h before range | 100 ended → row 101 on first page, 100 invalid zones → row 101 on second page');
 
 const changed = { ...nrf, endDate: '2027-01-15' };
 const mwc = pages.find(page => page.slug === 'mwc-barcelona-2027');
@@ -112,7 +112,7 @@ for (const [slug, timezone, endDate] of [
 console.log('PASS 9 | changed dates with valid zone, conflicting zone, postponed or expired MWC / Stripe removed from Featured and fixed HomeLead');
 
 const ny = venueSchedule('2027-01-11T02:00:00Z', '2027-01-13T02:00:00Z', 'America/New_York');
-assert.deepEqual(ny, { startDate: '2027-01-10', endDate: '2027-01-12', faqDates: 'January 10, 2027 - January 12, 2027' });
+assert.deepEqual(ny, { startDate: '2027-01-10', endDate: '2027-01-12', faqDates: 'January 10, 2027 - January 12, 2027', isWholeDayPlaceholder: false });
 const dubaiDates = venueSchedule('2027-04-20T22:00:00Z', '2027-04-21T21:00:00Z', 'Asia/Dubai');
 assert.equal(dubaiDates.faqDates, 'April 21, 2027 - April 22, 2027');
 console.log('PASS 10 | venue FAQ New York Jan 10–12 and Dubai Apr 21–22 match local dates across UTC boundaries');
@@ -127,3 +127,62 @@ const rejects = [
 assert.deepEqual(selectActiveEvents([...rejects, timed, active], now, true), [active, timed]);
 assert.deepEqual(selectActiveEvents([active], now + 1, true), []);
 console.log('PASS 11 | normal Featured accepts only valid live/upcoming instants, zone and exact Featured tag; inclusive end, excluded at +1ms');
+
+const nrfRow = { ...valid, start_time: '2027-01-10T00:00:00+00:00', end_time: '2027-01-12T23:59:59+00:00' };
+const query = {
+  contains() { return this; },
+  from() { return this; }, select() { return this; }, in() { return this; }, order() { return this; },
+  gte(field, value) { assert.equal(field, 'end_time'); this.cutoff = Date.parse(value); return this; },
+  range() { return { data: Date.parse(nrfRow.end_time) >= this.cutoff ? [nrfRow] : [] }; },
+};
+const [lastEvening] = await readEventPage(query, {}, now);
+assert.equal(lastEvening.status, 'live');
+assert.ok(lastEvening.isWholeDayPlaceholder && lastEvening.isAllDay);
+assert.deepEqual(await readEventPage(query, { tag: 'Featured' }, now), []);
+assert.deepEqual(await readEventPage(query, {}, Date.parse('2027-01-13T05:00:00Z')), []);
+console.log('PASS 12 | NRF UTC sentinel survives buffered query at Jan 13 02:00Z, live through EST evening, gone at 05:00Z, no normal Featured');
+
+for (const [slug, startDate, endDate, timezone, first, after] of [
+  ['ces-2027', '2027-01-06', '2027-01-09', 'America/Los_Angeles', '2027-01-06T08:00Z', '2027-01-10T08:00Z'],
+  ['nrf-2027', '2027-01-10', '2027-01-12', 'America/New_York', '2027-01-10T05:00Z', '2027-01-13T05:00Z'],
+  ['mwc-barcelona-2027', '2027-03-01', '2027-03-04', 'Europe/Madrid', '2027-02-28T23:00Z', '2027-03-04T23:00Z'],
+  ['nvidia-gtc-2027', '2027-03-15', '2027-03-18', 'America/Los_Angeles', '2027-03-15T07:00Z', '2027-03-19T07:00Z'],
+  ['token2049-dubai-2027', '2027-04-21', '2027-04-22', 'Asia/Dubai', '2027-04-20T20:00Z', '2027-04-22T20:00Z'],
+  ['waic-up-2027', '2026-12-10', '2026-12-11', 'Asia/Hong_Kong', '2026-12-09T16:00Z', '2026-12-11T16:00Z'],
+  ['spring-forward', '2027-03-14', '2027-03-14', 'America/Los_Angeles', '2027-03-14T08:00Z', '2027-03-15T07:00Z'],
+  ['fall-back', '2027-11-07', '2027-11-07', 'America/New_York', '2027-11-07T04:00Z', '2027-11-08T05:00Z'],
+]) {
+  for (const [start, end] of [['T00:00:00+00:00', 'T23:59:59+00:00'], ['T00:00:00.000Z', 'T23:59:59.999Z']]) {
+    const entry = { ...timed, slug, timezone, startDate, endDate, startTime: startDate + start, endTime: endDate + end };
+    const dates = venueSchedule(entry.startTime, entry.endTime, timezone);
+    assert.deepEqual([dates.startDate, dates.endDate, dates.isWholeDayPlaceholder], [startDate, endDate, true]);
+    for (const [instant, phase] of [[Date.parse(first) - 1, 'upcoming'], [Date.parse(first), 'live'],
+      [Date.parse(after) - 1, 'live'], [Date.parse(after), 'ended']]) {
+      assert.equal(classifyEvent(entry, instant), phase);
+      assert.equal(guideStatus(entry, instant), phase);
+      assert.deepEqual(selectActiveEvents([entry], instant, true), []);
+      assert.equal(selectActiveEvents([entry], instant).length, phase === 'ended' ? 0 : 1);
+    }
+  }
+  console.log('PASS 13 |', slug, startDate, endDate, timezone, 'live [' + first + ', ' + after + ') ±1ms checks');
+}
+
+for (const [startTime, endTime] of [
+  ['2026-11-11T09:00:00+00:00', '2026-11-14T18:00:00+00:00'],
+  ['2027-01-11T02:00:00Z', '2027-01-13T02:00:00Z'],
+  ['2027-01-10T00:00:00Z', '2027-01-12T23:59:58Z'],
+  ['2027-01-10T00:00:01Z', '2027-01-12T23:59:59Z'],
+  ['2027-01-10T00:00:00+01:00', '2027-01-12T23:59:59+01:00'],
+]) {
+  const entry = { ...timed, startTime, endTime };
+  assert.equal(venueSchedule(startTime, endTime, timed.timezone).isWholeDayPlaceholder, false);
+  for (const phase of [classifyEvent, guideStatus]) {
+    assert.equal(phase(entry, Date.parse(startTime) - 1), 'upcoming');
+    assert.equal(phase(entry, Date.parse(startTime)), 'live');
+    assert.equal(phase(entry, Date.parse(endTime)), 'live');
+    assert.equal(phase(entry, Date.parse(endTime) + 1), 'ended');
+  }
+}
+assert.equal(venueSchedule('2027-03-02T00:00:00Z', '2027-03-01T23:59:59Z', 'Europe/Madrid'), null);
+assert.equal(venueSchedule('2027-03-01T00:00:00Z', '2027-03-02T23:59:59Z', '+01:00'), null);
+console.log('PASS 14 | exact instants for timed and near-sentinel ranges; inverted days and non-IANA offsets rejected');

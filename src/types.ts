@@ -7,6 +7,7 @@ export interface TechEvent {
   endTime: string;   // ISO string
   timezone: string;
   isAllDay?: boolean; // 是否为全天活动
+  isWholeDayPlaceholder?: boolean;
   format: 'online' | 'offline' | 'hybrid';
   location?: {
     country: string;

@@ -176,9 +176,17 @@ const App: React.FC = () => {
   const [now, setNow] = useState(Date.now);
   React.useEffect(() => {
     const time = Date.now();
-    const transitions = events.flatMap(event => [Date.parse(event.startTime), Date.parse(event.endTime) + 1]);
-    const nextHour = time + 3_600_000 - time % 3_600_000;
-    const next = Math.min(nextHour, ...transitions.filter(value => value > time));
+    // Venue midnights include half- and quarter-hour offsets. Also refresh at
+    // each precise boundary, including catalog-only entries on the directory.
+    const quarter = 15 * 60_000;
+    let next = time + quarter - time % quarter;
+    for (const event of [...events, ...ALL_SEO_EVENT_PAGES]) {
+      if (!event.startTime || !event.endTime || event.isWholeDayPlaceholder) continue;
+      const start = Date.parse(event.startTime);
+      const end = Date.parse(event.endTime) + 1;
+      if (start > time) next = Math.min(next, start);
+      if (end > time) next = Math.min(next, end);
+    }
     const refresh = () => setNow(Date.now());
     const timer = window.setTimeout(refresh, next - time);
     window.addEventListener('focus', refresh);

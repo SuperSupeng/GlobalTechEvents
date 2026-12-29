@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react';
+import { calendarDate } from '../utils/eventSchedule';
 import { TechEvent } from '../types';
 import { 
   format, 
@@ -38,8 +39,8 @@ const WeekView: React.FC<WeekViewProps> = ({ events, onQuickFilter }) => {
   const weekEvents = useMemo(() => {
     const weekEnd = endOfWeek(currentWeekStart, { weekStartsOn: 1 });
     return events.filter(event => {
-      const eventStart = parseISO(event.startTime);
-      const eventEnd = parseISO(event.endTime);
+      const eventStart = calendarDate(event);
+      const eventEnd = calendarDate(event, 'endTime');
       return isWithinInterval(eventStart, { start: startOfDay(currentWeekStart), end: endOfDay(weekEnd) }) ||
              isWithinInterval(eventEnd, { start: startOfDay(currentWeekStart), end: endOfDay(weekEnd) });
     });
@@ -185,8 +186,8 @@ const WeekView: React.FC<WeekViewProps> = ({ events, onQuickFilter }) => {
           </h3>
           <div className="grid gap-2">
             {allDayEvents.map(event => {
-              const eventStart = parseISO(event.startTime);
-              const eventEnd = parseISO(event.endTime);
+              const eventStart = calendarDate(event);
+              const eventEnd = calendarDate(event, 'endTime');
               const isMultiDay = !isSameDay(eventStart, eventEnd);
               
               return (

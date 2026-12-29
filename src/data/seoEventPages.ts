@@ -46,6 +46,12 @@ export interface SEOEventPlanningGuide {
 
 export interface SEOEventPageData {
   slug: string;
+  eventId?: string;
+  startTime?: string;
+  endTime?: string;
+  timezone?: string | null;
+  status?: string;
+  isWholeDayPlaceholder?: boolean;
   eventName: string;
   shortName: string;
   startDate: string;

@@ -7,7 +7,7 @@ import { evaluateGuidePublishGate } from '../src/content/guides/publishGate.ts';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { EventRows, HomeLead } from '../src/components/EventRows.tsx';
-import { groupEventGuides, featuredGuides, statusLabel, LOCAL_DATE_NOTICE } from '../src/utils/eventSchedule.ts';
+import { groupEventGuides, featuredGuides, statusLabel, LOCAL_DATE_NOTICE, venueSchedule } from '../src/utils/eventSchedule.ts';
 import { eventsDirectorySchema, getHomeSEO } from '../src/utils/seo.ts';
 import {
   AGENT_HANDOFF_DESCRIPTION,
@@ -50,13 +50,46 @@ function readWhatsAppUrl() {
   return match?.[1] || `${SITE_URL}/`;
 }
 
+// Both full and hub-only builds must preserve the published directory before
+// writing. Legacy manual pages have printed dates but no database timestamps.
+export function validateCatalog(pages, { preserve } = {}) {
+  if (!Array.isArray(pages) || !pages.length) {
+    throw new Error('SEO build stopped: empty catalog. No files changed.');
+  }
+  const slugs = new Set();
+  const ids = new Set();
+  for (const page of pages) {
+    if (!/^[a-z0-9-]+$/.test(page?.slug ?? '') || slugs.has(page.slug) || (page.eventId && ids.has(page.eventId))) {
+      throw new Error('SEO build stopped: invalid or duplicate slug or identity. No files changed.');
+    }
+    slugs.add(page.slug);
+    if (page.eventId) ids.add(page.eventId);
+    if (page.eventId || page.startTime !== undefined || page.endTime !== undefined) {
+      const dates = venueSchedule(page.startTime, page.endTime, page.timezone);
+      if (!dates || dates.startDate !== page.startDate || dates.endDate !== page.endDate) {
+        throw new Error(`SEO build stopped: invalid venue dates or timezone for ${page.slug}. No files changed.`);
+      }
+    }
+  }
+  if (!preserve) return;
+  const required = new Set(preserve.map(page => page.slug));
+  for (const entry of fs.readdirSync(EVENTS_DIR, { withFileTypes: true })) {
+    if (entry.isDirectory() && fs.existsSync(path.join(EVENTS_DIR, entry.name, 'index.html'))) required.add(entry.name);
+  }
+  const hub = path.join(EVENTS_DIR, 'index.html');
+  if (fs.existsSync(hub)) {
+    for (const [, slug] of fs.readFileSync(hub, 'utf8').matchAll(/href="\/events\/([a-z0-9-]+)"/g)) required.add(slug);
+  }
+  const lost = [...required].filter(slug => !slugs.has(slug));
+  if (lost.length) {
+    throw new Error(`SEO build stopped: ${lost.length} missing existing slugs. No files changed. ${lost.slice(0, 4).join(', ')}`);
+  }
+}
+
 function loadEventPages() {
-  if (!fs.existsSync(EVENTS_JSON)) return [];
   const pages = JSON.parse(fs.readFileSync(EVENTS_JSON, 'utf8'));
-  if (!Array.isArray(pages)) return [];
-  return pages
-    .filter((page) => page && /^[a-z0-9-]+$/i.test(String(page.slug || '')))
-    .map((page) => ({ ...page, slug: String(page.slug).toLowerCase() }));
+  validateCatalog(pages, { preserve: pages });
+  return pages;
 }
 
 function liveGuides(guides) {

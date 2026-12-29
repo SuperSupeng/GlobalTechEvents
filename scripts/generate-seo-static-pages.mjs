@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { renderEventGuideDocument } from '../api/_lib/event-guide-html.ts';
 import { ensureGuidesInExistingSitemap, indexableAuthorUrls, indexableGuideUrls, writeGuideStaticPages } from './generate-guide-static.mjs';
-import { writeHubStaticPages } from './generate-hub-static.mjs';
+import { validateCatalog, writeHubStaticPages } from './generate-hub-static.mjs';
 import { ensureShellsInExistingSitemap, indexableShellUrls, writeIndexableShells } from './generate-indexable-shells.mjs';
 import { indexableRecapUrls } from '../src/content/recaps/pages.ts';
 import { venueSchedule } from '../src/utils/eventSchedule.ts';
@@ -132,40 +132,62 @@ ${urls
 }
 
 async function fetchEvents() {
+  // Fetch the entire public catalog. Only the consumers decide what is current.
+  const batch = 500;
+  const maxPages = 200;
   const params = new URLSearchParams({
     select: 'id,title,summary,start_time,end_time,timezone,format,location,links,tags,organizer,status',
-    status: 'in.(upcoming,live)',
-    order: 'start_time.asc',
+    order: 'start_time.asc,id.asc',
   });
-
-  const response = await fetch(`${SUPABASE_URL}/rest/v1/events?${params.toString()}`, {
-    headers: {
-      apikey: SUPABASE_PUBLISHABLE_KEY,
-      Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
-      Range: '0-999',
-      Prefer: 'count=exact',
-    },
-  });
-
-  if (!response.ok) {
-    throw new Error(`Failed to fetch events from Supabase: ${response.status} ${response.statusText}`);
-  }
-
-  const events = await response.json();
-  const count = response.headers.get('content-range')?.split('/')[1];
-  if (!Array.isArray(events) || !events.length || Number(count) !== events.length) {
-    throw new Error('SEO build stopped: empty, partial or uncounted upstream response. No files changed.');
-  }
+  const events = [];
+  const ids = new Set();
+  let total;
+  do {
+    const from = events.length;
+    const response = await fetch(`${SUPABASE_URL}/rest/v1/events?${params}`, {
+      redirect: 'error',
+      headers: {
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        Authorization: `Bearer ${SUPABASE_PUBLISHABLE_KEY}`,
+        Range: `${from}-${from + batch - 1}`,
+        Prefer: 'count=exact',
+      },
+    });
+    if (!response.ok) throw new Error(`Failed to fetch events from Supabase: ${response.status}`);
+    const rows = await response.json();
+    const range = response.headers.get('content-range')?.match(/^(\d+)-(\d+)\/(\d+)$/);
+    total ??= Number(range?.[3]);
+    if (!range || !total || total > batch * maxPages || Number(range[3]) !== total
+        || !Array.isArray(rows) || rows.length !== Math.min(batch, total - from)
+        || Number(range[1]) !== from || Number(range[2]) !== from + rows.length - 1) {
+      throw new Error('SEO build stopped: empty, partial or uncounted upstream response. No files changed.');
+    }
+    for (const row of rows) {
+      const id = String(row?.id ?? '').trim();
+      if (!id || ids.has(id) || typeof row.title !== 'string' || !row.title.trim()) {
+        throw new Error('SEO build stopped: duplicate ID or missing identity. No files changed.');
+      }
+      ids.add(id);
+      events.push({ ...row, id });
+    }
+  } while (events.length < total);
   return events;
 }
 
-function buildGenericPage(event, usedSlugs) {
+function eventSchedule(event) {
   const schedule = venueSchedule(event.start_time, event.end_time, event.timezone);
   if (!schedule) {
     throw new Error(`SEO build stopped: invalid venue dates or timezone for ${event.id}. No files changed.`);
   }
-  const { startDate, endDate, faqDates } = schedule;
-  const slug = buildUniqueSlug(slugify(event.title), usedSlugs, event.id.slice(0, 8));
+  const { faqDates, ...dates } = schedule;
+  return {
+    faqDates,
+    fields: { ...dates, eventId: event.id, startTime: event.start_time, endTime: event.end_time,
+      timezone: event.timezone, status: event.status || 'unverified' },
+  };
+}
+
+function buildGenericPage(event, slug, faqDates) {
   const location = event.location || {};
   const city = event.format === 'online' ? 'Online' : location.city || 'TBA';
   const country = event.format === 'online' ? 'Global' : location.country || 'TBA';
@@ -178,9 +200,6 @@ function buildGenericPage(event, usedSlugs) {
     slug,
     eventName: event.title,
     shortName,
-    startDate,
-    endDate,
-    timezone: event.timezone,
     city,
     country,
     format: event.format || 'offline',
@@ -219,29 +238,50 @@ function buildGenericPage(event, usedSlugs) {
   };
 }
 
-function mergePages(manualPages, events) {
-  const manualByTitle = new Map(manualPages.map((page) => [normalizeTitle(page.eventName), page]));
-  const usedSlugs = new Set();
-  const consumedManualSlugs = new Set();
-
-  const fromEvents = events.map((event) => {
-    const manual = manualByTitle.get(normalizeTitle(event.title));
-    if (manual) {
-      usedSlugs.add(manual.slug);
-      consumedManualSlugs.add(manual.slug);
-      return manual;
-    }
-    return buildGenericPage(event, usedSlugs);
-  });
-
-  const unmatchedManualPages = [];
-  for (const page of manualPages) {
-    if (consumedManualSlugs.has(page.slug) || usedSlugs.has(page.slug)) continue;
-    usedSlugs.add(page.slug);
-    unmatchedManualPages.push(page);
+function mergePages(manualPages, events, baseline) {
+  const manual = new Map(manualPages.map(page => [page.slug, page]));
+  const known = new Map(baseline.map(page => [page.slug, page]));
+  for (const page of manualPages) if (!known.has(page.slug)) known.set(page.slug, page);
+  // Reserve existing URLs before allocating suffixes. Once synced, stable IDs
+  // survive a title change. Legacy entries get a single deterministic match.
+  const usedSlugs = new Set(known.keys());
+  const rows = events.map(event => ({ event, ...eventSchedule(event) }))
+    .sort((a, b) => Date.parse(a.event.start_time) - Date.parse(b.event.start_time)
+      || a.event.id.localeCompare(b.event.id));
+  const byId = new Map(rows.map(row => [row.event.id, row]));
+  const byTitle = new Map();
+  for (const row of rows) {
+    const title = normalizeTitle(row.event.title);
+    if (!byTitle.has(title)) byTitle.set(title, []);
+    byTitle.get(title).push(row);
   }
-
-  return [...fromEvents, ...unmatchedManualPages];
+  for (const page of known.values()) {
+    if (!page.eventId) continue;
+    const row = byId.get(page.eventId);
+    if (row) row.slug = page.slug;
+  }
+  for (const page of known.values()) {
+    if (page.eventId) continue;
+    const candidates = byTitle.get(normalizeTitle(page.eventName))?.filter(row => !row.slug) ?? [];
+    const row = candidates.find(item => item.fields.startDate === page.startDate) ?? candidates[0];
+    if (row) row.slug = page.slug;
+  }
+  // Short titles such as "NRF 2027" can match the manual URL exactly.
+  const matched = new Set(rows.map(row => row.slug));
+  for (const row of rows) {
+    const key = slugify(row.event.title);
+    if (!row.slug && manual.has(key) && !known.get(key).eventId && !matched.has(key)) {
+      row.slug = key;
+      matched.add(key);
+    }
+  }
+  const pages = rows.map(({ event, slug, faqDates, fields }) => {
+    const key = slug ?? buildUniqueSlug(slugify(event.title), usedSlugs, event.id.slice(0, 8));
+    const page = manual.get(key) ?? buildGenericPage(event, key, faqDates);
+    manual.delete(key);
+    return { ...page, ...fields };
+  });
+  return [...pages, ...manual.values()];
 }
 
 function writeGeneratedSource(allPages) {
@@ -251,23 +291,15 @@ function writeGeneratedSource(allPages) {
 async function main() {
   const manualPages = loadManualPages();
   const whatsappUrl = readWhatsAppUrl();
+  const baseline = JSON.parse(fs.readFileSync(GENERATED_SOURCE, 'utf8'));
+  validateCatalog(manualPages);
+  validateCatalog(baseline);
   const events = await fetchEvents();
-  const allPages = mergePages(manualPages, events).filter(
+  const allPages = mergePages(manualPages, events, baseline).filter(
     (page) => !/neurips|icml|cvpr/i.test(`${page.slug} ${page.eventName}`),
   );
 
-  // An upstream query for active events can omit historical slugs even when
-  // the HTTP response is complete. Validate the entire set before ANY write.
-  const baseline = JSON.parse(fs.readFileSync(GENERATED_SOURCE, 'utf8'));
-  const published = fs.readdirSync(EVENTS_DIR, { withFileTypes: true })
-    .filter(entry => entry.isDirectory() && fs.existsSync(path.join(EVENTS_DIR, entry.name, 'index.html')))
-    .map(entry => entry.name);
-  const required = new Set([...baseline.map(page => page.slug), ...published]);
-  const next = new Set(allPages.map(page => page.slug));
-  const lost = [...required].filter(slug => !next.has(slug));
-  if (!baseline.length || lost.length || next.size !== allPages.length) {
-    throw new Error(`SEO build stopped: ${lost.length} missing existing slugs, ${allPages.length - next.size} duplicates. No files changed. ${lost.slice(0, 4).join(', ')}`);
-  }
+  validateCatalog(allPages, { preserve: baseline });
   fs.mkdirSync(EVENTS_DIR, { recursive: true });
 
   for (const page of allPages) {
@@ -286,6 +318,14 @@ async function main() {
   console.log(`Generated ${shells.length} indexable city, track, and topic shells`);
 }
 
+// A copy-only rerender must not revert a synced event to date-only evaluation.
+function refreshCopy(saved, manual) {
+  if (!manual) return saved;
+  if (!saved.eventId) return manual;
+  const { eventId, startDate, endDate, startTime, endTime, timezone, status, isWholeDayPlaceholder } = saved;
+  return { ...manual, eventId, startDate, endDate, startTime, endTime, timezone, status, isWholeDayPlaceholder };
+}
+
 function writeOneEventPage(slug) {
   const manualPages = loadManualPages();
   const manual = manualPages.find((page) => page.slug === slug);
@@ -293,11 +333,11 @@ function writeOneEventPage(slug) {
   const pages = JSON.parse(fs.readFileSync(GENERATED_SOURCE, 'utf8'));
   const index = pages.findIndex((page) => page.slug === slug);
   if (index < 0) throw new Error(`Slug ${slug} is not in ${GENERATED_SOURCE}`);
-  pages[index] = manual;
+  pages[index] = refreshCopy(pages[index], manual);
   fs.writeFileSync(GENERATED_SOURCE, `${JSON.stringify(pages, null, 2)}\n`);
   const outDir = path.join(EVENTS_DIR, slug);
   fs.mkdirSync(outDir, { recursive: true });
-  fs.writeFileSync(path.join(outDir, 'index.html'), renderPage(manual, readWhatsAppUrl()));
+  fs.writeFileSync(path.join(outDir, 'index.html'), renderPage(pages[index], readWhatsAppUrl()));
   console.log(`Updated /events/${slug} from the manual page`);
 }
 
@@ -336,7 +376,7 @@ if (onlySlugFlag !== -1) {
     const manualPages = loadManualPages();
     const manualBySlug = new Map(manualPages.map((page) => [page.slug, page]));
     const pages = JSON.parse(fs.readFileSync(GENERATED_SOURCE, 'utf8'));
-    const merged = pages.map((page) => manualBySlug.get(page.slug) ?? page);
+    const merged = pages.map((page) => refreshCopy(page, manualBySlug.get(page.slug)));
     const known = new Set(merged.map((page) => page.slug));
     for (const page of manualPages) {
       if (!known.has(page.slug)) merged.push(page);

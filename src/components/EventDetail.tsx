@@ -1,3 +1,4 @@
+import { calendarDate } from '../utils/eventSchedule';
 import { isIsolatedPreview, previewNotice } from '../config/preview';
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -215,8 +216,8 @@ const EventDetail: React.FC<EventDetailProps> = ({ event, onClose, onToast }) =>
                 <div className="flex items-start gap-3 text-white">
                   <Calendar size={18} className="text-primary mt-1 flex-shrink-0" />
                   <div>
-                    <p className="text-lg font-medium leading-snug">{format(new Date(event.startTime), 'MMMM d, yyyy')}</p>
-                    <p className="text-sm text-white/70 mt-1">{format(new Date(event.startTime), 'HH:mm')} your local time</p>
+                    <p className="text-lg font-medium leading-snug">{format(calendarDate(event), 'MMMM d, yyyy')}</p>
+                    <p className="text-sm text-white/70 mt-1">{event.isWholeDayPlaceholder ? 'All Day' : `${format(calendarDate(event), 'HH:mm')} your local time`}</p>
                     <p className="text-sm text-white/50 mt-1">Timezone: {event.timezone}</p>
                   </div>
                 </div>

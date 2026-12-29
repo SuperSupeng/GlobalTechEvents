@@ -1,3 +1,4 @@
+import { calendarDate } from '../utils/eventSchedule';
 import React from 'react';
 import { TechEvent } from '../types';
 import { MapPin, Globe, ExternalLink, Tag, Calendar } from 'lucide-react';
@@ -12,7 +13,7 @@ interface EventCardProps {
 
 const EventCard: React.FC<EventCardProps> = ({ event, onClick }) => {
   const smartTags = identifyTags(event);
-  const timeUrgency = getTimeUrgency(event.startTime);
+  const timeUrgency = event.isWholeDayPlaceholder ? null : getTimeUrgency(event.startTime);
   
   return (
     <div 
@@ -23,10 +24,10 @@ const EventCard: React.FC<EventCardProps> = ({ event, onClick }) => {
         {/* Date Section */}
         <div className="flex-shrink-0 flex sm:flex-col items-center justify-center w-16 h-16 sm:w-20 sm:h-20 bg-white/[0.03] rounded-2xl sm:rounded-3xl border border-white/[0.05] group-hover:bg-primary/10 group-hover:border-primary/20 transition-all duration-500">
           <span className="text-2xl sm:text-3xl font-serif italic text-white group-hover:text-primary transition-colors">
-            {format(new Date(event.startTime), 'dd')}
+            {format(calendarDate(event), 'dd')}
           </span>
           <span className="ml-2 sm:ml-0 text-[10px] font-bold text-white/30 uppercase tracking-[0.2em]">
-            {format(new Date(event.startTime), 'MMM')}
+            {format(calendarDate(event), 'MMM')}
           </span>
         </div>
 

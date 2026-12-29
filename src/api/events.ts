@@ -1,5 +1,5 @@
 import type { TechEvent } from '../types';
-import { selectActiveEvents } from '../utils/eventSchedule';
+import { isWholeDayPlaceholder, selectActiveEvents } from '../utils/eventSchedule';
 import { isIsolatedPreview } from '../config/preview';
 
 const databaseEnabled = !isIsolatedPreview && import.meta.env?.VITE_SUPABASE_URL && import.meta.env?.VITE_SUPABASE_ANON_KEY;
@@ -43,9 +43,10 @@ export async function readEventPage(
     let query = client
       .from('events')
       .select('*')
-      // Exclude stale "upcoming" rows before pagination.
+      // A venue can still be on the last printed day after its UTC sentinel.
+      // This is a coarse filter only. Apply the exact rule before counting rows.
       .in('status', ['upcoming', 'live'])
-      .gte('end_time', new Date(now).toISOString())
+      .gte('end_time', new Date(now - 14 * 3_600_000).toISOString())
       .order('start_time', { ascending: true })
       .order('id', { ascending: true });
 
@@ -159,6 +160,7 @@ export async function fetchLocations(): Promise<string[]> {
  * 转换数据库格式到前端类型
  */
 function transformEvent(dbEvent: any): TechEvent {
+  const placeholder = isWholeDayPlaceholder(dbEvent.start_time, dbEvent.end_time, dbEvent.timezone);
   return {
     id: dbEvent.id,
     title: dbEvent.title,
@@ -167,7 +169,8 @@ function transformEvent(dbEvent: any): TechEvent {
     startTime: dbEvent.start_time,
     endTime: dbEvent.end_time,
     timezone: dbEvent.timezone,
-    isAllDay: dbEvent.is_all_day,
+    isAllDay: placeholder || dbEvent.is_all_day,
+    isWholeDayPlaceholder: placeholder,
     format: dbEvent.format,
     location: dbEvent.location,
     tags: dbEvent.tags || [],

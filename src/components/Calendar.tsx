@@ -1,3 +1,4 @@
+import { calendarDate } from '../utils/eventSchedule';
 import React, { useState, useEffect } from 'react';
 import { 
   format, 
@@ -78,7 +79,7 @@ const Calendar: React.FC<CalendarProps> = ({ events, onEventClick, onQuickFilter
 
   // 检查当前月份是否有活动
   const hasEventsThisMonth = events.some(event => 
-    isSameMonth(new Date(event.startTime), currentDate)
+    isSameMonth(calendarDate(event), currentDate)
   );
 
   return (
@@ -140,7 +141,7 @@ const Calendar: React.FC<CalendarProps> = ({ events, onEventClick, onQuickFilter
       ) : (
         <div className="calendar-grid">
           {days.map((day, idx) => {
-          const dayEvents = events.filter(event => isSameDay(new Date(event.startTime), day));
+          const dayEvents = events.filter(event => isSameDay(calendarDate(event), day));
           const isCurrentMonth = isSameMonth(day, monthStart);
           const isToday = isSameDay(day, new Date());
           const isLastRow = idx >= days.length - 7; // 检查是否是最后一行

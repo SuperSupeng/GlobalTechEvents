@@ -240,12 +240,33 @@ function sourceHost(value) {
   }
 }
 
+function normalizeCountry(value, format = 'offline') {
+  if (format === 'online') return '';
+  if (typeof value !== 'string') return '';
+  const country = value.trim().replace(/\s+/g, ' ').toLowerCase();
+  return !country || /^(tba|tbd|unknown)$/i.test(country) ? '' : country;
+}
+
+function distinctCountries(a, b) {
+  return Boolean(a && b && a !== b);
+}
+
 function eventIdentity(event) {
   const format = event.format || 'offline';
   const city = format === 'online' ? 'online' : event.location?.city;
   return { title: normalizeEventTitle(event.title), format,
     city: typeof city === 'string' ? city.trim().toLowerCase() : '',
+    country: normalizeCountry(event.location?.country, format),
     host: sourceHost(event.links?.officialSite || event.links?.source) };
+}
+
+function pageIdentity(page) {
+  const format = page.format || 'offline';
+  const city = format === 'online' ? 'online' : page.city;
+  return { title: normalizeEventTitle(page.eventName), format,
+    city: typeof city === 'string' ? city.trim().toLowerCase() : '',
+    country: normalizeCountry(page.country, format),
+    host: sourceHost(page.officialUrl) };
 }
 
 // Hybrid and offline both have a physical venue. Keep the actual format for
@@ -265,32 +286,34 @@ function conflicting(a, b) {
 function checkPublishedEditions(pages) {
   const editions = new Map();
   for (const page of pages) {
-    if (attendance(page.format) !== 'offline') continue;
-    const key = editionKey(normalizeEventTitle(page.eventName), page, page.city.trim().toLowerCase(),
-      page.format, sourceHost(page.officialUrl));
-    const other = editions.get(key);
-    if (other && other.format !== page.format) {
-      throw new Error(`SEO build stopped: duplicate physical edition at /events/${other.slug} and /events/${page.slug}`
-        + ' (same title, dates, city and host, hybrid/offline conflict). No files changed.');
+    const id = pageIdentity(page);
+    const key = editionKey(id.title, page, id.city, id.format, id.host);
+    const group = editions.get(key) ?? [];
+    const other = group.find(item => !distinctCountries(item.country, id.country));
+    if (other) {
+      const kind = attendance(id.format) === 'offline' ? 'physical edition' : 'edition';
+      throw new Error(`SEO build stopped: duplicate ${kind} at /events/${other.page.slug} and /events/${page.slug}`
+        + ' (same title, dates, city, host and non-distinct country). No files changed.');
     }
-    editions.set(key, page);
+    group.push({ page, country: id.country });
+    editions.set(key, group);
   }
 }
 
-function matchesIdentity(page, { event, fields, format, city, host }, { claim = false, legacy = false } = {}) {
+function matchesIdentity(page, { event, fields, format, city, country, host }, { claim = false, legacy = false } = {}) {
   const online = format === 'online';
-  const country = event.location?.country?.trim();
+  const pageId = pageIdentity(page);
   const venueDates = fields.startDate === page.startDate && fields.endDate === page.endDate;
   // The original generator saved both timestamp prefixes, before venue projection.
   // Replay that exact conversion only for a historical, unbound generic page.
   const legacyDates = legacy && !page.startTime && !page.endTime && !fields.isWholeDayPlaceholder
     && page.startDate === event.start_time.slice(0, 10) && page.endDate === event.end_time.slice(0, 10)
     && (online || !!country);
-  const sameFormat = claim ? attendance(format) === attendance(page.format) : format === page.format;
+  const sameFormat = claim ? attendance(format) === attendance(pageId.format) : format === pageId.format;
   return (venueDates || legacyDates) && sameFormat
-    && !!city && city === page.city.trim().toLowerCase()
-    && (online || !country || country.toLowerCase() === page.country.trim().toLowerCase())
-    && !!host && host === sourceHost(page.officialUrl);
+    && !!city && city === pageId.city
+    && (online || country === pageId.country)
+    && !!host && host === pageId.host;
 }
 
 function isPublishedHistory(page, now) {
@@ -325,18 +348,21 @@ function mergePages(manualPages, events, baseline) {
   const byTitle = new Map();
   const editions = new Map();
   for (const row of rows) {
-    const { title, fields, city, format, host } = row;
+    const { title, fields, city, country, format, host } = row;
     const key = editionKey(title, fields, city, format, host);
-    const other = editions.get(key);
+    const group = editions.get(key) ?? [];
+    const other = group.find(item => !distinctCountries(item.country, country));
     if (other) {
       const event = row.event;
+      const prev = other.event;
       // Contradictory venue or organizer details need review, not a silent merge.
-      const ambiguous = conflicting(other.location?.venue ?? other.location?.address, event.location?.venue ?? event.location?.address)
-        || conflicting(other.organizer?.name, event.organizer?.name)
-        || conflicting(other.links?.registration, event.links?.registration);
-      throw new Error(`SEO build stopped: ${ambiguous ? 'ambiguous' : 'duplicate'} edition for ${event.id} and ${other.id}. No files changed.`);
+      const ambiguous = conflicting(prev.location?.venue ?? prev.location?.address, event.location?.venue ?? event.location?.address)
+        || conflicting(prev.organizer?.name, event.organizer?.name)
+        || conflicting(prev.links?.registration, event.links?.registration);
+      throw new Error(`SEO build stopped: ${ambiguous ? 'ambiguous' : 'duplicate'} edition for ${event.id} and ${prev.id}. No files changed.`);
     }
-    editions.set(key, row.event);
+    group.push(row);
+    editions.set(key, group);
     if (!byTitle.has(title)) byTitle.set(title, []);
     byTitle.get(title).push(row);
   }

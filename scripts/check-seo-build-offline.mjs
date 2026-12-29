@@ -69,6 +69,19 @@ const summit = { ...tokyo, timezone: 'Asia/Tokyo', start_time: '2026-01-25T00:40
 const oneTokyo = rows.map(event => event === tokyo ? summit : event);
 const offline = { ...summit, format: 'offline' };
 const tokyoTwice = [...oneTokyo, { ...offline, id: 'other-tokyo' }];
+const tokyoAmbiguousVenue = [...oneTokyo, { ...offline, id: 'other-tokyo', location: { ...offline.location, venue: 'Hall C' } }];
+const tokyoAmbiguousOrganizer = [...oneTokyo, { ...offline, id: 'other-tokyo', organizer: { name: 'Other organizer' } }];
+const tokyoAmbiguousReg = [...oneTokyo, { ...offline, id: 'other-tokyo', links: { ...offline.links, registration: 'https://example.invalid/tokyo/alt' } }];
+const london = rows.find(event => event.id === 'python-data-science-bootcamp');
+const canadaHybrid = { ...london, id: 'canadian-bootcamp', format: 'hybrid', timezone: 'America/Toronto',
+  location: { city: 'London', country: 'Canada' }, links: { officialSite: 'https://python-bootcamp.io/ca' } };
+const canadaOffline = { ...canadaHybrid, format: 'offline' };
+const withoutLondon = rows.filter(event => event !== london);
+const mixedLondon = [...rows, canadaHybrid];
+const twoLondons = [...rows, canadaOffline];
+const londonMissing = [...rows, { ...canadaHybrid, location: { city: 'London' } }];
+const londonTba = [...rows, { ...canadaHybrid, location: { city: 'London', country: 'TBA' } }];
+const londonUnknown = [...rows, { ...canadaOffline, location: { city: 'London', country: 'unknown' } }];
 const osaka = { ...tokyo, id: '0000', location: { city: 'Osaka' }, links: { source: 'https://osaka.invalid' } };
 const seoul = { ...row('001', 'Stripe Sessions 2027', '2027-02-09', '2027-02-10', 'Asia/Seoul'),
   location: { city: 'Seoul' }, links: { officialSite: 'https://seoul.invalid' } };
@@ -100,9 +113,23 @@ const renamed = new Set(history.slice(0, 3).map(page => page.slug));
 const tweaks = rows.map(event => renamed.has(event.id) ? { ...event, title: event.title + ' updated' } : event);
 const variants = {
   oneTokyo, tokyoTwice, reversedTwice: tokyoTwice.toReversed(),
+  tokyoAmbiguousVenue, tokyoAmbiguousOrganizer, tokyoAmbiguousReg,
   tokyoOffline: rows.map(event => event === tokyo ? offline : event),
   tokyoOnline: [...oneTokyo, { ...summit, id: 'online-tokyo', format: 'online' }],
   stealTokyo: rows.map(event => event === tokyo ? { ...offline, id: 'other-tokyo' } : event),
+  onlyCanada: [...withoutLondon, canadaHybrid],
+  countryOnly: [...withoutLondon, canadaOffline],
+  mixedLondon, reversedMixedLondon: mixedLondon.toReversed(),
+  twoLondons, reversedTwoLondons: twoLondons.toReversed(),
+  londonMissing, reversedLondonMissing: londonMissing.toReversed(),
+  londonTba, reversedLondonTba: londonTba.toReversed(),
+  londonUnknown,
+  onlyLondonMissing: [...withoutLondon, { ...canadaOffline, location: { city: 'London' } }],
+  onlyLondonTba: [...withoutLondon, { ...canadaHybrid, location: { city: 'London', country: 'TBA' } }],
+  onlyLondonUnknown: [...withoutLondon, { ...canadaOffline, location: { city: 'London', country: 'unknown' } }],
+  idcountry: rows.map(event => event === london ? { ...london, location: { city: 'London', country: 'Canada' } } : event),
+  idcountryMissing: rows.map(event => event === london ? { ...london, location: { city: 'London' } } : event),
+  idcountryTba: rows.map(event => event === london ? { ...london, location: { city: 'London', country: 'TBA' } } : event),
   missing: rows.filter(event => event !== tokyo),
   filtered: rows.filter(event => event.status !== 'ended'),
   noEnded: rows.map(event => ({ ...event, status: 'upcoming' })),
@@ -167,14 +194,15 @@ const server = http.createServer((req, res) => {
   res.end(JSON.stringify(page));
 });
 
-async function build(label, expectedError) {
+async function build(label, expectedError, extraEnv = {}) {
   scenario = label;
   requests.length = 0;
+  const isolated = extraEnv.VITE_GTE_ISOLATED_PREVIEW === '1';
   const child = spawn('npm', ['run', 'build:seo'], {
     cwd: sandbox, stdio: ['ignore', 'pipe', 'pipe'],
     env: { PATH: process.env.PATH, HOME: sandbox, npm_config_offline: 'true', npm_config_update_notifier: 'false',
       TSX_DISABLE_CACHE: '1', VITE_SUPABASE_URL: 'http://127.0.0.1:' + server.address().port, VITE_SUPABASE_ANON_KEY: 'fixture',
-      NODE_OPTIONS: '--import=' + pathToFileURL(file('restrict.mjs')).href, NO_WRITES: expectedError ? '1' : '0' },
+      NODE_OPTIONS: '--import=' + pathToFileURL(file('restrict.mjs')).href, NO_WRITES: expectedError ? '1' : '0', ...extraEnv },
   });
   let output = '';
   for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk; });
@@ -184,10 +212,10 @@ async function build(label, expectedError) {
     assert.match(output, expectedError);
     assert.doesNotMatch(output, /Unexpected write/);
   } else {
-    assert.equal(requests.length, Math.ceil((variants[label] ?? rows).length / 500));
+    assert.equal(requests.length, isolated ? 0 : Math.ceil((variants[label] ?? rows).length / 500));
     console.log(output.trim());
   }
-  console.log('PASS HTTP', label, '| exit', code, '|', requests.join(', '), expectedError ? '| 0 generator writes' : '');
+  console.log('PASS HTTP', label, isolated ? '(isolated)' : '', '| exit', code, '|', requests.join(', '), expectedError ? '| 0 generator writes' : '');
 }
 
 function checkLeads(pages, expected) {
@@ -372,6 +400,8 @@ try {
   }
   console.log('PASS 57 UTC prefix migrations, 39/76 verified + 37 archived, distinct namesakes and missing pages');
   resetCatalog();
+  for (const label of ['tokyoTwice', 'reversedTwice']) await build(label, /duplicate edition/);
+  for (const label of ['tokyoAmbiguousVenue', 'tokyoAmbiguousOrganizer', 'tokyoAmbiguousReg']) await build(label, /ambiguous edition/);
   await build('oneTokyo');
   const clean = read(catalog);
   const cleanPages = JSON.parse(clean);
@@ -384,6 +414,7 @@ try {
   const duplicate = { ...originalTokyo, slug: tokyo.id + '-2', format: 'offline', eventId: 'other-tokyo' };
   fs.writeFileSync(file(catalog), JSON.stringify([...cleanPages, duplicate]));
   await build('oneTokyo', /duplicate physical edition.*\/events\/ai-summit-tokyo .*\/events\/ai-summit-tokyo-2/);
+  await build('oneTokyo', /duplicate physical edition.*\/events\/ai-summit-tokyo .*\/events\/ai-summit-tokyo-2/, { VITE_GTE_ISOLATED_PREVIEW: '1' });
   resetCatalog();
   await build('tokyoOffline');
   const corrected = read(catalog);
@@ -403,6 +434,49 @@ try {
   assert.deepEqual(split.find(p => p.slug === tokyo.id), originalTokyo);
   assert.equal(split.find(p => p.slug === duplicate.slug).format, 'online');
   console.log('PASS mixed attendance conflicts, recovery, saved duplicates, stable correction and separate online event');
+  function checkLondonPair(ukId, caFormat) {
+    const uk = checkDetail(london.id, ukId, 'London', 'https://python-bootcamp.io', '2026-01-29', '2026-01-29', /January 29, 2026/);
+    const ca = checkDetail(london.id + '-2', canadaHybrid.id, 'London', 'https://python-bootcamp.io/ca', '2026-01-29', '2026-01-29', /January 29, 2026/);
+    assert.deepEqual([uk.country, uk.format, ca.country, ca.format, ca.timezone], ['UK', 'offline', 'Canada', caFormat, 'America/Toronto']);
+    for (const [slug, country] of [[uk.slug, 'UK'], [ca.slug, 'Canada']]) {
+      const html = read('public/events/' + slug + '/index.html');
+      const schema = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
+      assert.equal(schema.location.address.addressCountry, country);
+      assert.ok(html.includes('<link rel="canonical" href="https://www.globaltechevents.xyz/events/' + slug + '"'));
+      for (const doc of ['public/sitemap.xml', 'public/llms.txt']) assert.ok(read(doc).includes('/events/' + slug));
+    }
+  }
+  for (const [label, ukId, caFormat] of [
+    ['onlyCanada', undefined, 'hybrid'],
+    ['countryOnly', undefined, 'offline'],
+    ['mixedLondon', london.id, 'hybrid'],
+    ['reversedMixedLondon', london.id, 'hybrid'],
+    ['twoLondons', london.id, 'offline'],
+    ['reversedTwoLondons', london.id, 'offline'],
+  ]) {
+    resetCatalog();
+    await build(label);
+    checkLondonPair(ukId, caFormat);
+  }
+  resetCatalog();
+  await build('mixedLondon');
+  const dualLondon = read(catalog);
+  await build('reversedMixedLondon');
+  assert.equal(read(catalog), dualLondon);
+  await build('mixedLondon', undefined, { VITE_GTE_ISOLATED_PREVIEW: '1' });
+  resetCatalog();
+  for (const label of ['londonMissing', 'reversedLondonMissing', 'londonTba', 'reversedLondonTba', 'londonUnknown']) {
+    await build(label, /duplicate edition/);
+  }
+  for (const label of ['onlyLondonMissing', 'onlyLondonTba', 'onlyLondonUnknown']) {
+    await build(label, /duplicate physical edition/);
+  }
+  const londonPages = JSON.parse(dualLondon);
+  const badSaved = londonPages.map(p => p.slug === london.id + '-2' ? { ...p, country: 'TBA' } : p);
+  fs.writeFileSync(file(catalog), JSON.stringify(badSaved));
+  await build('mixedLondon', /duplicate physical edition/);
+  await build('mixedLondon', /duplicate physical edition/, { VITE_GTE_ISOLATED_PREVIEW: '1' });
+  console.log('PASS cross-country London editions, reuse/isolated builds, and conservative missing/TBA/unknown country guards');
   resetCatalog();
   await build('two', /duplicate edition/);
   await build('resolvetwo');
@@ -411,7 +485,7 @@ try {
   assert.deepEqual(fs.readdirSync(file('public/events')).filter(slug => slug.startsWith(tech.id)), [tech.id]);
   for (const doc of ['public/events/index.html', 'public/sitemap.xml']) assert.ok(!read(doc).includes(tech.id + '-'));
   const savedCatalog = read(catalog);
-  for (const label of ['idyear', 'wrongCity', 'wrongHost', 'wrongDay', 'idformat', 'idmanual']) {
+  for (const label of ['idyear', 'wrongCity', 'wrongHost', 'wrongDay', 'idformat', 'idmanual', 'idcountry', 'idcountryMissing', 'idcountryTba']) {
     await build(label, /bound ID conflicts/);
   }
   await build('boundClaims', /ambiguous edition/);

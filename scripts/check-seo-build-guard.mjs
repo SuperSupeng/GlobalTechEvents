@@ -20,6 +20,8 @@ try {
     ['wrong range', [row], '1-1/1', /empty, partial or uncounted/],
     ['unknown count', [row], '0-0/*', /empty, partial or uncounted/],
     ['duplicate identity', [row, row], '0-1/2', /duplicate ID/],
+    ['mixed attendance duplicate', [{ ...row, format: 'hybrid' },
+      { ...row, id: 'test-002', format: 'offline' }], '0-1/2', /duplicate edition/],
     ['duplicate new edition', [row, { ...row, id: 'test-002', title: 'Synthetic CONFERENCE!',
       location: { city: ' tokyo ' }, links: { source: 'https://www.example.invalid/other' },
       start_time: '2027-02-12T09:30:00Z' }], '0-1/2', /duplicate edition/],

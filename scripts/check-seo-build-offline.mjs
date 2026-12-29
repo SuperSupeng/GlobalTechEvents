@@ -63,6 +63,12 @@ const file = name => path.join(sandbox, name);
 const read = name => fs.readFileSync(file(name), 'utf8');
 const catalog = 'src/data/generatedSEOEventPages.json';
 const tokyo = rows.find(event => event.id === 'ai-summit-tokyo');
+const summit = { ...tokyo, timezone: 'Asia/Tokyo', start_time: '2026-01-25T00:40:00Z', end_time: '2026-01-25T08:30:00Z',
+  location: { ...tokyo.location, venue: 'Hall B' }, organizer: { name: 'Fixture organizer' },
+  links: { ...tokyo.links, registration: 'https://example.invalid/tokyo/registration' } };
+const oneTokyo = rows.map(event => event === tokyo ? summit : event);
+const offline = { ...summit, format: 'offline' };
+const tokyoTwice = [...oneTokyo, { ...offline, id: 'other-tokyo' }];
 const osaka = { ...tokyo, id: '0000', location: { city: 'Osaka' }, links: { source: 'https://osaka.invalid' } };
 const seoul = { ...row('001', 'Stripe Sessions 2027', '2027-02-09', '2027-02-10', 'Asia/Seoul'),
   location: { city: 'Seoul' }, links: { officialSite: 'https://seoul.invalid' } };
@@ -93,6 +99,10 @@ const next = { ...tokyo, id: '2027', status: 'upcoming',
 const renamed = new Set(history.slice(0, 3).map(page => page.slug));
 const tweaks = rows.map(event => renamed.has(event.id) ? { ...event, title: event.title + ' updated' } : event);
 const variants = {
+  oneTokyo, tokyoTwice, reversedTwice: tokyoTwice.toReversed(),
+  tokyoOffline: rows.map(event => event === tokyo ? offline : event),
+  tokyoOnline: [...oneTokyo, { ...summit, id: 'online-tokyo', format: 'online' }],
+  stealTokyo: rows.map(event => event === tokyo ? { ...offline, id: 'other-tokyo' } : event),
   missing: rows.filter(event => event !== tokyo),
   filtered: rows.filter(event => event.status !== 'ended'),
   noEnded: rows.map(event => ({ ...event, status: 'upcoming' })),
@@ -361,6 +371,38 @@ try {
     } else if (label !== 'missing') assert.ok(lookup.get(tokyo.id + '-2')?.eventId);
   }
   console.log('PASS 57 UTC prefix migrations, 39/76 verified + 37 archived, distinct namesakes and missing pages');
+  resetCatalog();
+  await build('oneTokyo');
+  const clean = read(catalog);
+  const cleanPages = JSON.parse(clean);
+  const originalTokyo = cleanPages.find(p => p.slug === tokyo.id);
+  assert.equal(originalTokyo.format, 'hybrid');
+  for (const label of ['tokyoTwice', 'reversedTwice']) await build(label, /duplicate edition/);
+  await build('stealTokyo', /ambiguous edition/);
+  await build('oneTokyo');
+  assert.equal(read(catalog), clean);
+  const duplicate = { ...originalTokyo, slug: tokyo.id + '-2', format: 'offline', eventId: 'other-tokyo' };
+  fs.writeFileSync(file(catalog), JSON.stringify([...cleanPages, duplicate]));
+  await build('oneTokyo', /duplicate physical edition.*\/events\/ai-summit-tokyo .*\/events\/ai-summit-tokyo-2/);
+  resetCatalog();
+  await build('tokyoOffline');
+  const corrected = read(catalog);
+  const pages = JSON.parse(corrected);
+  assert.equal(pages.length, cleanPages.length);
+  assert.deepEqual(pages.find(p => p.slug === tokyo.id), { ...originalTokyo, format: 'offline' });
+  assert.ok(!fs.existsSync(file('public/events/' + duplicate.slug)));
+  for (const doc of ['public/events/index.html', 'public/sitemap.xml', 'public/llms.txt']) {
+    assert.ok(read(doc).includes('/events/' + tokyo.id));
+    assert.ok(!read(doc).includes('/events/' + duplicate.slug));
+  }
+  await build('tokyoOffline');
+  assert.equal(read(catalog), corrected);
+  resetCatalog();
+  await build('tokyoOnline');
+  const split = JSON.parse(read(catalog));
+  assert.deepEqual(split.find(p => p.slug === tokyo.id), originalTokyo);
+  assert.equal(split.find(p => p.slug === duplicate.slug).format, 'online');
+  console.log('PASS mixed attendance conflicts, recovery, saved duplicates, stable correction and separate online event');
   resetCatalog();
   await build('two', /duplicate edition/);
   await build('resolvetwo');

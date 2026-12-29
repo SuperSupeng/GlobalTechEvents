@@ -248,7 +248,36 @@ function eventIdentity(event) {
     host: sourceHost(event.links?.officialSite || event.links?.source) };
 }
 
-function matchesIdentity(page, { event, fields, format, city, host }, legacy = false) {
+// Hybrid and offline both have a physical venue. Keep the actual format for
+// publication and bound-ID validation, even when it is not a separate edition.
+function attendance(format) {
+  return format === 'hybrid' ? 'offline' : format;
+}
+
+function editionKey(title, dates, city, format, host) {
+  return JSON.stringify([title, dates.startDate, dates.endDate, city, attendance(format), host]);
+}
+
+function conflicting(a, b) {
+  return a && b && a !== b;
+}
+
+function checkPublishedEditions(pages) {
+  const editions = new Map();
+  for (const page of pages) {
+    if (attendance(page.format) !== 'offline') continue;
+    const key = editionKey(normalizeEventTitle(page.eventName), page, page.city.trim().toLowerCase(),
+      page.format, sourceHost(page.officialUrl));
+    const other = editions.get(key);
+    if (other && other.format !== page.format) {
+      throw new Error(`SEO build stopped: duplicate physical edition at /events/${other.slug} and /events/${page.slug}`
+        + ' (same title, dates, city and host, hybrid/offline conflict). No files changed.');
+    }
+    editions.set(key, page);
+  }
+}
+
+function matchesIdentity(page, { event, fields, format, city, host }, { claim = false, legacy = false } = {}) {
   const online = format === 'online';
   const country = event.location?.country?.trim();
   const venueDates = fields.startDate === page.startDate && fields.endDate === page.endDate;
@@ -257,7 +286,8 @@ function matchesIdentity(page, { event, fields, format, city, host }, legacy = f
   const legacyDates = legacy && !page.startTime && !page.endTime && !fields.isWholeDayPlaceholder
     && page.startDate === event.start_time.slice(0, 10) && page.endDate === event.end_time.slice(0, 10)
     && (online || !!country);
-  return (venueDates || legacyDates) && format === page.format
+  const sameFormat = claim ? attendance(format) === attendance(page.format) : format === page.format;
+  return (venueDates || legacyDates) && sameFormat
     && !!city && city === page.city.trim().toLowerCase()
     && (online || !country || country.toLowerCase() === page.country.trim().toLowerCase())
     && !!host && host === sourceHost(page.officialUrl);
@@ -293,14 +323,20 @@ function mergePages(manualPages, events, baseline) {
       || a.event.id.localeCompare(b.event.id));
   const byId = new Map(rows.map(row => [row.event.id, row]));
   const byTitle = new Map();
-  const editions = new Set();
+  const editions = new Map();
   for (const row of rows) {
     const { title, fields, city, format, host } = row;
-    const key = JSON.stringify([title, fields.startDate, fields.endDate, city, format, host]);
-    if (editions.has(key)) {
-      throw new Error(`SEO build stopped: duplicate edition for ${row.event.id}. No files changed.`);
+    const key = editionKey(title, fields, city, format, host);
+    const other = editions.get(key);
+    if (other) {
+      const event = row.event;
+      // Contradictory venue or organizer details need review, not a silent merge.
+      const ambiguous = conflicting(other.location?.venue ?? other.location?.address, event.location?.venue ?? event.location?.address)
+        || conflicting(other.organizer?.name, event.organizer?.name)
+        || conflicting(other.links?.registration, event.links?.registration);
+      throw new Error(`SEO build stopped: ${ambiguous ? 'ambiguous' : 'duplicate'} edition for ${event.id} and ${other.id}. No files changed.`);
     }
-    editions.add(key);
+    editions.set(key, row.event);
     if (!byTitle.has(title)) byTitle.set(title, []);
     byTitle.get(title).push(row);
   }
@@ -316,11 +352,16 @@ function mergePages(manualPages, events, baseline) {
     }
     // Include already claimed rows so neither direction can hide competition.
     const candidates = new Set([...titles].flatMap(title => byTitle.get(title) ?? [])
-      .filter(row => matchesIdentity(copy ?? page, row,
-        !page.eventId && history.has(page) && guideStatus(row.fields, now) === 'ended')));
+      .filter(row => matchesIdentity(copy ?? page, row, {
+        claim: true, legacy: !page.eventId && history.has(page) && guideStatus(row.fields, now) === 'ended',
+      })));
     if (attached) candidates.add(attached);
     for (const row of candidates) {
-      if (candidates.size > 1 || row.slug || (page.eventId && row !== attached)) {
+      // Only an unbound generic page may accept a format correction. Never
+      // override printed manual facts or a conflicting registration target.
+      const formatConflict = row.format !== page.format
+        && (copy || conflicting(page.registrationUrl, row.event.links?.registration));
+      if (candidates.size > 1 || row.slug || (page.eventId && row !== attached) || formatConflict) {
         throw new Error(`SEO build stopped: ambiguous edition for ${page.slug}. No files changed.`);
       }
       row.slug = page.slug;
@@ -348,18 +389,17 @@ function writeGeneratedSource(allPages) {
   fs.writeFileSync(GENERATED_SOURCE, `${JSON.stringify(allPages, null, 2)}\n`);
 }
 
-async function main() {
+async function main(baseline) {
   const manualPages = loadManualPages();
   const whatsappUrl = readWhatsAppUrl();
-  const baseline = JSON.parse(fs.readFileSync(GENERATED_SOURCE, 'utf8'));
   validateCatalog(manualPages);
-  validateCatalog(baseline);
   const events = await fetchEvents();
   const allPages = mergePages(manualPages, events, baseline).filter(
     (page) => !/neurips|icml|cvpr/i.test(`${page.slug} ${page.eventName}`),
   );
 
   validateCatalog(allPages, { preserve: baseline });
+  checkPublishedEditions(allPages);
   fs.mkdirSync(EVENTS_DIR, { recursive: true });
 
   for (const page of allPages) {
@@ -392,11 +432,10 @@ function refreshCopy(saved, manual) {
   return { ...manual, eventId, startDate, endDate, startTime, endTime, timezone, status, isWholeDayPlaceholder };
 }
 
-function writeOneEventPage(slug) {
+function writeOneEventPage(slug, pages) {
   const manualPages = loadManualPages();
   const manual = manualPages.find((page) => page.slug === slug);
   if (!manual) throw new Error(`No manual page for ${slug}`);
-  const pages = JSON.parse(fs.readFileSync(GENERATED_SOURCE, 'utf8'));
   const index = pages.findIndex((page) => page.slug === slug);
   if (index < 0) throw new Error(`Slug ${slug} is not in ${GENERATED_SOURCE}`);
   pages[index] = refreshCopy(pages[index], manual);
@@ -407,6 +446,10 @@ function writeOneEventPage(slug) {
   console.log(`Updated /events/${slug} from the manual page`);
 }
 
+// Do not republish a previously split edition, even if one row is now absent.
+const savedPages = JSON.parse(fs.readFileSync(GENERATED_SOURCE, 'utf8'));
+validateCatalog(savedPages);
+checkPublishedEditions(savedPages);
 const onlySlugFlag = process.argv.indexOf('--slug');
 if (onlySlugFlag !== -1) {
   const slug = process.argv[onlySlugFlag + 1];
@@ -415,7 +458,7 @@ if (onlySlugFlag !== -1) {
     process.exit(1);
   }
   try {
-    writeOneEventPage(slug);
+    writeOneEventPage(slug, savedPages);
   } catch (error) {
     console.error(error);
     process.exit(1);
@@ -441,8 +484,7 @@ if (onlySlugFlag !== -1) {
   try {
     const manualPages = loadManualPages();
     const manualBySlug = new Map(manualPages.map((page) => [page.slug, page]));
-    const pages = JSON.parse(fs.readFileSync(GENERATED_SOURCE, 'utf8'));
-    const merged = pages.map((page) => refreshCopy(page, manualBySlug.get(page.slug)));
+    const merged = savedPages.map((page) => refreshCopy(page, manualBySlug.get(page.slug)));
     const known = new Set(merged.map((page) => page.slug));
     for (const page of manualPages) {
       if (!known.has(page.slug)) merged.push(page);
@@ -460,12 +502,11 @@ if (onlySlugFlag !== -1) {
     process.exit(1);
   }
 } else if (process.argv.includes('--shells-only')) {
-  const pages = JSON.parse(fs.readFileSync(GENERATED_SOURCE, 'utf8'));
-  const shells = writeIndexableShells(pages);
+  const shells = writeIndexableShells(savedPages);
   ensureShellsInExistingSitemap();
   console.log(`Generated ${shells.length} indexable city, track, and topic shells`);
 } else {
-  main().catch((error) => {
+  main(savedPages).catch((error) => {
     console.error(error);
     process.exit(1);
   });

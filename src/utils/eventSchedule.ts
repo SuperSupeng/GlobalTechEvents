@@ -111,9 +111,7 @@ const verifiedGuides = [
   { slug: 'stripe-sessions-2027', city: 'San Francisco', start: '2027-05-04', end: '2027-05-06', zone: 'America/Los_Angeles', label: 'PDT, UTC-7', place: 'San Francisco, CA, USA', venue: 'Moscone North & South' },
 ];
 
-// Selection priority is independent of display order. GTC fills an open slot
-// after the January opener and the local picks. Display in date order.
-const homepagePriority = [
+const homepageCandidates = [
   { slug: 'ces-2027', city: 'Las Vegas', start: '2027-01-06', end: '2027-01-09', zone: 'America/Los_Angeles' },
   ...verifiedGuides,
   { slug: 'nvidia-gtc-2027', city: 'San Jose', start: '2027-03-15', end: '2027-03-18', zone: 'America/Los_Angeles' },
@@ -127,7 +125,7 @@ function confirmedRange(page: Guide) {
   return verifiedGuides.find(range => range.slug === page.slug && range.start === page.startDate && range.end === page.endDate);
 }
 
-function matchesGuide(page: Guide, range: typeof homepagePriority[number], pages: Guide[]) {
+function matchesGuide(page: Guide, range: typeof homepageCandidates[number], pages: Guide[]) {
   if (page.startDate !== range.start || page.endDate !== range.end || page.format === 'online'
       || page.city?.trim().toLowerCase() !== range.city.toLowerCase()
       || (page.timezone !== undefined && page.timezone !== range.zone)) return false;
@@ -146,15 +144,14 @@ function matchesGuide(page: Guide, range: typeof homepagePriority[number], pages
 
 export function homepageLeads(pages: Guide[], now: number): DatedGuide[] {
   const leads: DatedGuide[] = [];
-  for (const range of homepagePriority) {
+  for (const range of homepageCandidates) {
     const details = pages.filter(page => page.slug === range.slug);
     if (details.length !== 1 || !matchesGuide(details[0], range, pages)) continue;
     const page = details[0];
     const phase = guideStatus(page, now);
     if (phase === 'live' || phase === 'upcoming') leads.push({ ...page, phase });
-    if (leads.length === 3) break;
   }
-  return leads.sort((a, b) => a.startDate.localeCompare(b.startDate));
+  return leads.sort((a, b) => a.startDate.localeCompare(b.startDate)).slice(0, 3);
 }
 
 // Convert precise instants into the venue's calendar. Whole-day placeholders

@@ -103,9 +103,11 @@ assert.ok(upcoming.every((item, index) => !index || item.startDate >= upcoming[i
 console.log('catalog: 4 approved date ranges in order, local end-date cutoff and UTC archive checked');
 
 const local = picks.map(slug => pages.find(page => page.slug === slug));
-const [nrf, mwc] = local;
+const [nrf, mwc, dubai, stripe] = local;
 const gtc = { ...mwc, slug: 'nvidia-gtc-2027', eventName: 'NVIDIA GTC 2027', status: 'upcoming',
   city: 'San Jose', timezone: 'America/Los_Angeles', startDate: '2027-03-15', endDate: '2027-03-18' };
+const ces = { ...gtc, slug: 'ces-2027', eventName: 'CES 2027', city: 'Las Vegas',
+  startDate: '2027-01-06', endDate: '2027-01-09' };
 const rejected = [
   { ...nrf, city: '   ' }, { ...mwc, startDate: '2027-03-02' }, { ...gtc, city: 'In person' },
   { ...gtc, status: 'tbd' }, { ...gtc, status: 'unverified' }, { ...gtc, timezone: 'UTC' },
@@ -114,11 +116,30 @@ const rejected = [
   { ...gtc, startTime: '2027-03-13T00:00:00Z', endTime: '2027-03-18T23:59:59Z' },
 ];
 for (const page of rejected) assert.deepEqual(homepageLeads([page], now), []);
-for (let count = 0; count <= 3; count++) {
-  const eligible = [mwc, gtc, local[2]].slice(0, count);
-  const sample = [{ ...nrf, city: 'TBA' }, ...eligible.toReversed(), { ...gtc, slug: 'other' }];
-  assert.deepEqual(slugs(homepageLeads(sample, now)), slugs(eligible));
-  const cards = renderHomeShell([], sample, now).split('Featured 2027 conferences</h2>')[1]?.split('</ul>')[0] ?? '';
-  assert.deepEqual([...cards.matchAll(/href="\/events\/([^"]+)"/g)].map(match => match[1]), slugs(eligible));
+function checkLeads(sample, expected, at = now) {
+  assert.deepEqual(slugs(homepageLeads(sample, at)), slugs(expected));
+  const cards = renderHomeShell([], sample, at).split('Featured 2027 conferences</h2>')[1]?.split('</ul>')[0] ?? '';
+  assert.deepEqual([...cards.matchAll(/href="\/events\/([^"]+)"/g)].map(match => match[1]), slugs(expected));
 }
-console.log('PASS verified homepage | 0–3 matching leads, no padding, GTC eligible, invalid or mismatched detail excluded');
+
+const chronological = [ces, nrf, mwc, gtc, dubai, stripe];
+const shuffled = [dubai, nrf, gtc, ces, stripe, mwc];
+for (let mask = 0; mask < (1 << chronological.length); mask++) {
+  const subset = chronological.filter((_, i) => mask & (1 << i));
+  for (const sample of [subset, subset.toReversed(), shuffled.filter(page => subset.includes(page))]) {
+    checkLeads(sample, subset.slice(0, 3));
+  }
+}
+for (let count = 0; count <= 3; count++) {
+  const eligible = [mwc, gtc, dubai].slice(0, count);
+  checkLeads([{ ...nrf, city: 'TBA' }, ...eligible.toReversed(), { ...gtc, slug: 'other' }], eligible);
+}
+checkLeads(chronological, [ces, nrf, mwc], Date.parse('2027-01-10T07:59:59.999Z'));
+checkLeads(chronological, [nrf, mwc, gtc], Date.parse('2027-01-10T08:00:00Z'));
+checkLeads(chronological, [mwc, gtc, dubai], Date.parse('2027-01-13T05:00:00Z'));
+const drifted = [{ ...ces, city: '' }, { ...nrf, startDate: '2027-01-09' }, mwc];
+checkLeads([...drifted, gtc, dubai, stripe], [mwc, gtc, dubai]);
+const oakland = { ...gtc, city: 'Oakland' };
+checkLeads([...drifted, oakland, dubai, stripe], [mwc, dubai, stripe]);
+checkLeads([...drifted, oakland, { ...dubai, startDate: '2027-04-20' }, stripe], [mwc, stripe]);
+console.log('PASS verified homepage and static HTML | 64 subsets × 3 orders, CES/NRF expiry, city/date mismatch, no padding');

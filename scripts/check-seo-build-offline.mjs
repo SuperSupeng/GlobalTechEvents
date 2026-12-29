@@ -252,7 +252,7 @@ try {
   console.log('PASS same names, normalized slug collisions and manual overlap retain stable identities on reversed input');
   // Even an already attached ID must not drift out of sync with a manual FAQ.
   await build('changed');
-  checkLeads(JSON.parse(read(catalog)), ['mwc-barcelona-2027', 'token2049-dubai-2027', 'stripe-sessions-2027']);
+  checkLeads(JSON.parse(read(catalog)), ['mwc-barcelona-2027', 'nvidia-gtc-2027', 'token2049-dubai-2027']);
   const nrf = bySlug.get('nrf-2027');
   assert.deepEqual(checkDetail(nrf.slug, undefined, nrf.city, nrf.officialUrl, '2027-01-10', '2027-01-12',
     /10-12 January/), nrf);

@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { WHATSAPP_GROUP_URL } from '../src/config/constants.ts';
+import { renderEventGuideDocument } from './event-guide-html.ts';
 
 const policy = "default-src 'self'; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'none'";
 
@@ -62,6 +64,14 @@ export function isolatedPreviewPlugin() {
     writeBundle({ dir }) {
       if (path.resolve(dir) !== path.resolve('dist-preview')) throw new Error('Unexpected preview output directory');
       fs.copyFileSync('scripts/preview-guard.js', path.join(dir, 'preview-guard.js'));
+      // Preview skips upstream sync. Render the saved catalog into the output
+      // tree so it cannot inherit obsolete calendar markup from public/.
+      const pages = JSON.parse(fs.readFileSync('src/data/generatedSEOEventPages.json', 'utf8'));
+      for (const page of pages) {
+        const target = path.join(dir, 'events', page.slug);
+        fs.mkdirSync(target, { recursive: true });
+        fs.writeFileSync(path.join(target, 'index.html'), renderEventGuideDocument(page, WHATSAPP_GROUP_URL));
+      }
       const files = fs.readdirSync(dir, { recursive: true }).filter(file => file.endsWith('.html'));
       for (const file of files) {
         const target = path.join(dir, file);

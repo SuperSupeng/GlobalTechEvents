@@ -7,7 +7,7 @@ import { evaluateGuidePublishGate } from '../src/content/guides/publishGate.ts';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { EventRows, HomeLead } from '../src/components/EventRows.tsx';
-import { groupEventGuides, featuredGuides, statusLabel, LOCAL_DATE_NOTICE, venueSchedule } from '../src/utils/eventSchedule.ts';
+import { groupEventGuides, featuredGuides, formatGuideDates, homepageLeads, statusLabel, LOCAL_DATE_NOTICE, venueSchedule } from '../src/utils/eventSchedule.ts';
 import { eventsDirectorySchema, getHomeSEO } from '../src/utils/seo.ts';
 import {
   AGENT_HANDOFF_DESCRIPTION,
@@ -247,11 +247,13 @@ ${undated.length ? `      <h2>Dates to be confirmed</h2>${eventLinks(undated)}` 
 }
 
 export function renderHomeShell(guides, pages = loadEventPages(), now = Date.now()) {
-  const { upcoming } = groupEventGuides(pages, now);
-  const picks = featuredGuides(upcoming, now);
-  const cards = picks.map((pick) =>
-    `<li><a href="/events/${pick.slug}">${escapeHtml(pick.name)}</a> — ${pick.status} · ${pick.dates} (${pick.label}) · ${pick.place} · ${escapeHtml(pick.venue)}</li>`,
-  ).join('');
+  const picks = featuredGuides(pages, now);
+  const cards = homepageLeads(pages, now).map(page => {
+    const pick = picks.find(item => item.slug === page.slug);
+    const details = pick ? `${pick.dates} (${pick.label}) · ${pick.place} · ${pick.venue}`
+      : `${formatGuideDates(page.startDate, page.endDate)} · ${page.city}`;
+    return `<li><a href="/events/${page.slug}">${escapeHtml(pick?.name ?? page.eventName)}</a> — ${statusLabel[page.phase]} · ${escapeHtml(details)}</li>`;
+  }).join('');
   const guideLinks = guides
     .map(
       (guide) =>

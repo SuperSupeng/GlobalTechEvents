@@ -43,7 +43,7 @@ function interval(start?: string | null, end?: string | null, zone?: string | nu
   const to = instant(end);
   if (!Number.isFinite(from) || !Number.isFinite(to) || from > to) return null;
   const wholeDay = /T00:00:00(?:\.000)?(?:Z|\+00:00)$/.test(start)
-    && /T23:59:59(?:\.999)?(?:Z|\+00:00)$/.test(end);
+    && /T23:59:59(?:\.000|\.999)?(?:Z|\+00:00)$/.test(end);
   return { from, to, wholeDay, zone, start, end };
 }
 
@@ -93,13 +93,30 @@ export function formatGuideDates(start: string, end: string) {
   return `${date(start, start.slice(0, 4) !== end.slice(0, 4))} – ${date(end, true)}`;
 }
 
-// Organizer-confirmed local date ranges for the four approved 2027 guides only.
-// A catalog edit to either date requires fresh confirmation before promotion.
+export function normalizeEventTitle(title: string) {
+  return title.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+}
+
+export function guideTitles(page: Pick<Guide, 'slug' | 'eventName'>) {
+  const titles = new Set([normalizeEventTitle(page.eventName)]);
+  if (page.slug === 'nrf-2027') titles.add('nrf 2027');
+  return titles;
+}
+
+// Only these four editorial guides have approved local copy and venue labels.
 const verifiedGuides = [
-  { slug: 'nrf-2027', start: '2027-01-10', end: '2027-01-12', zone: 'America/New_York', label: 'EST, UTC-5', place: 'New York City, NY, USA', venue: 'Jacob K. Javits Convention Center' },
-  { slug: 'mwc-barcelona-2027', start: '2027-03-01', end: '2027-03-04', zone: 'Europe/Madrid', label: 'CET, UTC+1', place: 'Barcelona, Spain', venue: 'Fira Gran Via' },
-  { slug: 'token2049-dubai-2027', start: '2027-04-21', end: '2027-04-22', zone: 'Asia/Dubai', label: 'GST, UTC+4', place: 'Dubai, UAE', venue: 'Madinat Jumeirah' },
-  { slug: 'stripe-sessions-2027', start: '2027-05-04', end: '2027-05-06', zone: 'America/Los_Angeles', label: 'PDT, UTC-7', place: 'San Francisco, CA, USA', venue: 'Moscone North & South' },
+  { slug: 'nrf-2027', city: 'New York', start: '2027-01-10', end: '2027-01-12', zone: 'America/New_York', label: 'EST, UTC-5', place: 'New York City, NY, USA', venue: 'Jacob K. Javits Convention Center' },
+  { slug: 'mwc-barcelona-2027', city: 'Barcelona', start: '2027-03-01', end: '2027-03-04', zone: 'Europe/Madrid', label: 'CET, UTC+1', place: 'Barcelona, Spain', venue: 'Fira Gran Via' },
+  { slug: 'token2049-dubai-2027', city: 'Dubai', start: '2027-04-21', end: '2027-04-22', zone: 'Asia/Dubai', label: 'GST, UTC+4', place: 'Dubai, UAE', venue: 'Madinat Jumeirah' },
+  { slug: 'stripe-sessions-2027', city: 'San Francisco', start: '2027-05-04', end: '2027-05-06', zone: 'America/Los_Angeles', label: 'PDT, UTC-7', place: 'San Francisco, CA, USA', venue: 'Moscone North & South' },
+];
+
+// Selection priority is independent of display order. GTC fills an open slot
+// after the January opener and the local picks. Display in date order.
+const homepagePriority = [
+  { slug: 'ces-2027', city: 'Las Vegas', start: '2027-01-06', end: '2027-01-09', zone: 'America/Los_Angeles' },
+  ...verifiedGuides,
+  { slug: 'nvidia-gtc-2027', city: 'San Jose', start: '2027-03-15', end: '2027-03-18', zone: 'America/Los_Angeles' },
 ];
 
 type Guide = SEOEventPageData;
@@ -108,6 +125,36 @@ export const statusLabel = { live: 'Live', upcoming: 'Upcoming', ended: 'Ended',
 
 function confirmedRange(page: Guide) {
   return verifiedGuides.find(range => range.slug === page.slug && range.start === page.startDate && range.end === page.endDate);
+}
+
+function matchesGuide(page: Guide, range: typeof homepagePriority[number], pages: Guide[]) {
+  if (page.startDate !== range.start || page.endDate !== range.end || page.format === 'online'
+      || page.city?.trim().toLowerCase() !== range.city.toLowerCase()
+      || (page.timezone !== undefined && page.timezone !== range.zone)) return false;
+  const title = normalizeEventTitle(page.eventName);
+  if (title !== normalizeEventTitle(range.slug)
+      && !(range.slug === 'nrf-2027' && title === normalizeEventTitle("NRF 2027: Retail's Big Show"))) return false;
+  if (page.startTime && page.endTime) {
+    const dates = venueSchedule(page.startTime, page.endTime, range.zone);
+    if (dates?.startDate !== range.start || dates.endDate !== range.end) return false;
+  }
+  // An unmatched manual page can still be read, but a conflicting upstream
+  // edition must not silently put that manual date back into recommendations.
+  const titles = guideTitles(page);
+  return !!page.eventId || !pages.some(other => other.eventId && titles.has(normalizeEventTitle(other.eventName)));
+}
+
+export function homepageLeads(pages: Guide[], now: number): DatedGuide[] {
+  const leads: DatedGuide[] = [];
+  for (const range of homepagePriority) {
+    const details = pages.filter(page => page.slug === range.slug);
+    if (details.length !== 1 || !matchesGuide(details[0], range, pages)) continue;
+    const page = details[0];
+    const phase = guideStatus(page, now);
+    if (phase === 'live' || phase === 'upcoming') leads.push({ ...page, phase });
+    if (leads.length === 3) break;
+  }
+  return leads.sort((a, b) => a.startDate.localeCompare(b.startDate));
 }
 
 // Convert precise instants into the venue's calendar. Whole-day placeholders
@@ -182,7 +229,7 @@ export function groupEventGuides(pages: Guide[], now: number) {
 export function featuredGuides(pages: Guide[], now: number) {
   return groupEventGuides(pages, now).upcoming.flatMap(page => {
     const range = confirmedRange(page);
-    if (!range || (page.timezone !== undefined && page.timezone !== range.zone)) return [];
+    if (!range || !matchesGuide(page, range, pages)) return [];
     const { slug, start, end, label, place, venue } = range;
     const name = slug === 'nrf-2027' ? "NRF 2027: Retail's Big Show" : page.eventName;
     return [{ slug, name, start, dates: formatGuideDates(start, end), label, place, venue, status: statusLabel[page.phase] }];

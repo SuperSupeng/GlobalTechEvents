@@ -8,13 +8,16 @@ export function EventRows({ items, compact = false }: { items: DatedGuide[]; com
       {items.map(item => {
         const dated = ['live', 'upcoming', 'ended'].includes(item.phase);
         const format = item.format === 'offline' ? 'In person' : item.format === 'hybrid' ? 'Hybrid' : 'Online';
-        const city = item.city && item.city !== 'TBA' && item.format !== 'online' ? item.city : '';
+        const city = item.city?.trim();
+        const place = item.format === 'online' ? 'Online'
+          : !city || /^(TBA|TBD|In person|Hybrid|Online)$/i.test(city) ? 'Location TBD'
+          : compact ? city : `${city} · ${format}`;
         return (
           <li key={item.slug}>
             <a className="event-row" data-status={item.phase} href={`/events/${item.slug}`}>
               <span className="event-date">{dated ? formatGuideDates(item.startDate, item.endDate) : 'Dates pending'}</span>
               <span className="event-name">{item.eventName}</span>
-              <span className="event-place">{[city, !compact || !city ? format : ''].filter(Boolean).join(' · ')}</span>
+              <span className="event-place">{place}</span>
               <span className="event-badge">{statusLabel[item.phase]}</span>
               <span className="event-cue" aria-hidden="true">→</span>
             </a>

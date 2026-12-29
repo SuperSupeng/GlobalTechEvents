@@ -10,7 +10,7 @@ import { pathToFileURL } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import 'tsx/esm';
-import { groupEventGuides, featuredGuides, selectActiveEvents } from '../src/utils/eventSchedule.ts';
+import { groupEventGuides, featuredGuides, homepageLeads, selectActiveEvents } from '../src/utils/eventSchedule.ts';
 const { SEO_EVENT_PAGES: manual, ALL_SEO_EVENT_PAGES: baseline } = await import('../src/data/seoEventPages.ts');
 const { EventRows } = await import('../src/components/EventRows.tsx');
 
@@ -24,7 +24,10 @@ const stale = [
 const history = baseline.filter(page => !manual.some(item => item.slug === page.slug) && !stale.includes(page.slug));
 assert.equal(history.length, 68);
 function row(id, title, start, end, timezone = 'UTC', status = 'upcoming') {
-  return { id, title, status, timezone, tags: ['Featured'], format: 'offline',
+  const guide = bySlug.get(id);
+  const city = guide?.city ?? ({ 'ces-2027': 'Las Vegas', 'nvidia-gtc-2027': 'San Jose' })[id];
+  return { id, title, status, timezone, tags: ['Featured'], format: guide?.format ?? 'offline',
+    location: { city, country: guide?.country }, links: { officialSite: guide?.officialUrl ?? 'https://example.invalid/' + id },
     start_time: start + 'T00:00:00+00:00', end_time: end + 'T23:59:59+00:00' };
 }
 function historical(page, status) {
@@ -57,6 +60,22 @@ const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'gte-offline-seo-'));
 const file = name => path.join(sandbox, name);
 const read = name => fs.readFileSync(file(name), 'utf8');
 const catalog = 'src/data/generatedSEOEventPages.json';
+const tokyo = rows.find(event => event.id === 'ai-summit-tokyo');
+const osaka = { ...tokyo, id: '000', location: { city: 'Osaka' }, links: { source: 'https://osaka.invalid' } };
+const seoul = { ...row('001', 'Stripe Sessions 2027', '2027-02-09', '2027-02-10', 'Asia/Seoul'),
+  location: { city: 'Seoul' }, links: { officialSite: 'https://seoul.invalid' } };
+const changed = rows.map(event => event.id === 'ces-2027' ? { ...event, location: {} }
+  : event.id === 'nrf-2027' ? { ...event, start_time: '2027-01-09T00:00:00Z' } : event);
+const variants = {
+  replacement: rows.map(event => event === tokyo ? { ...tokyo, id: '2027',
+    start_time: '2027-02-11T00:00:00Z', end_time: '2027-02-11T23:59:59Z' } : event),
+  ambiguous: [...rows, { ...tokyo, id: 'duplicate' }],
+  wrongCity: rows.map(event => event === tokyo ? { ...tokyo, location: osaka.location } : event),
+  wrongHost: rows.map(event => event === tokyo ? { ...tokyo, links: osaka.links } : event),
+  clash: [osaka, seoul, ...rows],
+  reversedClash: [osaka, seoul, ...rows].reverse(),
+  changed,
+};
 let scenario;
 const requests = [];
 const server = http.createServer((req, res) => {
@@ -66,7 +85,7 @@ const server = http.createServer((req, res) => {
   assert.equal(req.headers.prefer, 'count=exact');
   const [from, to] = req.headers.range.split('-').map(Number);
   const data = scenario === 'empty' ? [] : scenario === 'missing' ? rows.filter(r => r.id !== history[0].slug)
-    : scenario === 'reordered' ? rows.toReversed() : rows;
+    : scenario === 'reordered' ? rows.toReversed() : variants[scenario] ?? rows;
   const page = data.slice(from, to + 1);
   let total = data.length;
   if (from === 500) {
@@ -110,6 +129,30 @@ async function build(label, expectedError) {
   console.log('PASS HTTP', label, '| exit', code, '|', requests.join(', '), expectedError ? '| 0 generator writes' : '');
 }
 
+function checkLeads(pages, expected) {
+  const leads = homepageLeads(pages, now);
+  const rows = renderToStaticMarkup(createElement(EventRows, { items: leads, compact: true }));
+  const cards = read('index.html').split('Featured 2027 conferences</h2>')[1].split('</ul>')[0];
+  for (const html of [cards, rows]) {
+    assert.deepEqual([...html.matchAll(/href="\/events\/([^"]+)"/g)].map(match => match[1]), expected);
+    for (const lead of leads) assert.ok(html.includes(lead.city));
+  }
+  console.log('PASS home shell and React leads', expected.join(', '));
+}
+
+function checkDetail(slug, id, city, url, start, end, faq) {
+  const page = JSON.parse(read(catalog)).find(p => p.slug === slug);
+  assert.deepEqual([page.eventId, page.city, page.officialUrl, page.startDate, page.endDate], [id, city, url, start, end]);
+  const html = read('public/events/' + slug + '/index.html');
+  const schema = JSON.parse(html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1]);
+  assert.deepEqual([schema.location.address.addressLocality, schema.organizer.url, schema.startDate, schema.endDate],
+    [city, url, start, end]);
+  assert.ok(html.includes('href="' + url + '"'));
+  assert.match(page.faq[0].a, faq);
+  assert.match(html.split('Common questions')[1], faq);
+  return page;
+}
+
 function verify() {
   const pages = JSON.parse(read(catalog));
   const lookup = new Map(pages.map(page => [page.slug, page]));
@@ -127,6 +170,7 @@ function verify() {
   assert.equal(grouped.upcoming.length, 31);
   assert.equal(grouped.undated.length, 0);
   const picks = featuredGuides(pages, now).map(item => item.slug);
+  checkLeads(pages, ['ces-2027', 'nrf-2027', 'mwc-barcelona-2027']);
   assert.deepEqual(picks, ['nrf-2027', 'mwc-barcelona-2027', 'token2049-dubai-2027', 'stripe-sessions-2027']);
   assert.equal(selectActiveEvents(pages, now, true).length, 0);
   const calendar = selectActiveEvents(pages, now);
@@ -194,6 +238,9 @@ try {
   await build('inverted', /invalid venue dates/);
   await build('invalid zone', /invalid venue dates/);
   await build('missing', /1 missing existing slugs/);
+  for (const variant of ['replacement', 'ambiguous', 'wrongCity', 'wrongHost']) {
+    await build(variant, /1 missing existing slugs.*ai-summit-tokyo/);
+  }
   const original = read(catalog);
   fs.writeFileSync(file(catalog), JSON.stringify([...baseline, baseline[0]]));
   await build('duplicate slug', /duplicate slug/);
@@ -203,6 +250,33 @@ try {
   await build('reordered');
   assert.deepEqual(verify(), first);
   console.log('PASS same names, normalized slug collisions and manual overlap retain stable identities on reversed input');
+  // Even an already attached ID must not drift out of sync with a manual FAQ.
+  await build('changed');
+  checkLeads(JSON.parse(read(catalog)), ['mwc-barcelona-2027', 'token2049-dubai-2027', 'stripe-sessions-2027']);
+  const nrf = bySlug.get('nrf-2027');
+  assert.deepEqual(checkDetail(nrf.slug, undefined, nrf.city, nrf.officialUrl, '2027-01-10', '2027-01-12',
+    /10-12 January/), nrf);
+  checkDetail('nrf-2027-2', nrf.slug, nrf.city, nrf.officialUrl, '2027-01-09', '2027-01-12', /January 9, 2027/);
+
+  // Restore only the temporary input catalog and generated directory for first sync.
+  let saved;
+  for (const [label, clean] of [['clash', true], ['reversedClash', true], ['clash', false]]) {
+    if (clean) {
+      fs.writeFileSync(file(catalog), original);
+      fs.rmSync(file('public/events'), { recursive: true });
+      fs.cpSync('public/events', file('public/events'), { recursive: true });
+    }
+    await build(label);
+    checkDetail(tokyo.id, tokyo.id, 'Tokyo', tokyo.links.officialSite, '2026-01-25', '2026-01-25', /January 25/);
+    checkDetail(tokyo.id + '-2', osaka.id, 'Osaka', osaka.links.source, '2026-01-25', '2026-01-25', /January 25/);
+    const stripe = bySlug.get('stripe-sessions-2027');
+    assert.deepEqual(checkDetail(stripe.slug, undefined, stripe.city, stripe.officialUrl, '2027-05-04', '2027-05-06',
+      /4-6 May/), stripe);
+    checkDetail(stripe.slug + '-2', seoul.id, 'Seoul', seoul.links.officialSite, '2027-02-09', '2027-02-10', /February 9/);
+    saved ??= read(catalog);
+    assert.equal(read(catalog), saved);
+  }
+  console.log('PASS Tokyo/Osaka and Stripe/Seoul distinct on first, reversed and repeated sync, manual copy and schema intact');
 } finally {
   if (server.listening) await new Promise(resolve => server.close(resolve));
   fs.rmSync(sandbox, { recursive: true, force: true });

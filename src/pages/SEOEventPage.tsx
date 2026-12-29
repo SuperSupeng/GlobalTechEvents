@@ -1,5 +1,5 @@
 import { isIsolatedPreview, previewNotice } from '../config/preview';
-import React, { useEffect, useMemo } from 'react';
+import React, { useEffect } from 'react';
 import Logo from '../components/Logo';
 import { WHATSAPP_GROUP_URL } from '../config/constants';
 import type { SEOEventPageData } from '../data/seoEventPages';
@@ -22,7 +22,6 @@ import '../seo/eventGuide.css';
 import { injectSchema, updateMetaTags } from '../utils/seo';
 import { trackAddToCalendar, trackLandingPageView, trackOutboundClick } from '../utils/analytics';
 import { downloadICS, getGoogleCalendarUrl } from '../utils/calendar';
-import type { TechEvent } from '../types';
 
 interface SEOEventPageProps {
   page: SEOEventPageData;
@@ -31,38 +30,7 @@ interface SEOEventPageProps {
 }
 
 const SEOEventPage: React.FC<SEOEventPageProps> = ({ page, onBackHome, onToast }) => {
-  const calendarEvent = useMemo<TechEvent>(() => ({
-    id: page.slug,
-    title: page.eventName,
-    summary: page.whyItMatters,
-    startTime: `${page.startDate}T09:00:00Z`,
-    endTime: `${page.endDate}T18:00:00Z`,
-    timezone: 'UTC',
-    format: page.format,
-    location:
-      page.format === 'online'
-        ? undefined
-        : {
-            city: page.city,
-            country: page.country,
-          },
-    tags: page.topics,
-    language: ['English'],
-    links: {
-      officialSite: page.officialUrl,
-      registration: page.registrationUrl,
-      source: 'seo-event-page',
-    },
-    organizer: {
-      name: page.shortName,
-    },
-    price: {
-      type: 'unknown',
-    },
-    status: 'upcoming',
-  }), [page]);
-
-  const googleCalendarUrl = isSeoCollection(page) ? collectionGoogleCalendarUrl(page) : getGoogleCalendarUrl(calendarEvent);
+  const googleCalendarUrl = isSeoCollection(page) ? collectionGoogleCalendarUrl(page) : getGoogleCalendarUrl(page);
   const primary = calendarAction(page, googleCalendarUrl);
   const links = secondaryLinks(page, WHATSAPP_GROUP_URL);
   const facts = eventFacts(page);
@@ -130,7 +98,7 @@ const SEOEventPage: React.FC<SEOEventPageProps> = ({ page, onBackHome, onToast }
       document.body.removeChild(link);
       URL.revokeObjectURL(link.href);
     } else {
-      downloadICS(calendarEvent);
+      downloadICS(page);
     }
     onToast?.('Calendar file downloaded!');
   };

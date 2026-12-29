@@ -1,4 +1,5 @@
 import { calendarDate } from '../utils/eventSchedule';
+import { calendarRange } from '../utils/calendar';
 import React from 'react';
 import { TechEvent } from '../types';
 import { MapPin, Globe, ExternalLink, Tag, Calendar } from 'lucide-react';
@@ -13,7 +14,7 @@ interface EventCardProps {
 
 const EventCard: React.FC<EventCardProps> = ({ event, onClick }) => {
   const smartTags = identifyTags(event);
-  const timeUrgency = event.isWholeDayPlaceholder ? null : getTimeUrgency(event.startTime);
+  const timeUrgency = calendarRange(event).allDay ? null : getTimeUrgency(event.startTime);
   
   return (
     <div 
@@ -48,7 +49,7 @@ const EventCard: React.FC<EventCardProps> = ({ event, onClick }) => {
               </span>
             ) : (
               <span className="flex items-center gap-1.5 text-[10px] font-bold text-primary-light uppercase tracking-widest bg-primary/10 px-2.5 py-1 rounded-full border border-primary/20 truncate max-w-[180px]">
-                <MapPin size={11} /> <span className="truncate">{event.location?.city || 'In person'}</span>
+                <MapPin size={11} /> <span className="truncate">{event.location?.city || 'Location TBD'}</span>
               </span>
             )}
             <span className="text-[10px] font-bold text-white/40 uppercase tracking-widest bg-white/[0.03] px-2.5 py-1 rounded-full border border-white/[0.05] truncate max-w-[150px]">

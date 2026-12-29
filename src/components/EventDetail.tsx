@@ -7,7 +7,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Calendar, MapPin, Globe, User, ArrowUpRight, ChevronDown, Download, Link2 } from 'lucide-react';
 import { format } from 'date-fns';
 import { 
-  downloadICS, 
+  calendarRange,
+  downloadICS,
   getGoogleCalendarUrl, 
   getOutlookUrl,
   addToAppleCalendar 
@@ -217,7 +218,7 @@ const EventDetail: React.FC<EventDetailProps> = ({ event, onClose, onToast }) =>
                   <Calendar size={18} className="text-primary mt-1 flex-shrink-0" />
                   <div>
                     <p className="text-lg font-medium leading-snug">{format(calendarDate(event), 'MMMM d, yyyy')}</p>
-                    <p className="text-sm text-white/70 mt-1">{event.isWholeDayPlaceholder ? 'All Day' : `${format(calendarDate(event), 'HH:mm')} your local time`}</p>
+                    <p className="text-sm text-white/70 mt-1">{calendarRange(event).allDay ? 'All Day' : `${format(calendarDate(event), 'HH:mm')} your local time`}</p>
                     <p className="text-sm text-white/50 mt-1">Timezone: {event.timezone}</p>
                   </div>
                 </div>

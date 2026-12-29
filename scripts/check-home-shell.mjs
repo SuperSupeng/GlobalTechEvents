@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import 'tsx/esm';
 import { getHomeSEO } from '../src/utils/seo.ts';
-import { classifyEvent, featuredGuides, groupEventGuides, selectActiveEvents } from '../src/utils/eventSchedule.ts';
+import { classifyEvent, featuredGuides, groupEventGuides, homepageLeads, selectActiveEvents } from '../src/utils/eventSchedule.ts';
 
 const guides = [
   { slug: 'best-ai-conferences-2026', title: 'Best AI conferences 2026' },
@@ -101,3 +101,24 @@ assert.deepEqual(slugs(upcoming).filter(slug => picks.includes(slug)), picks);
 assert.ok(past.every(item => item.endDate < '2027-01-01'));
 assert.ok(upcoming.every((item, index) => !index || item.startDate >= upcoming[index - 1].startDate));
 console.log('catalog: 4 approved date ranges in order, local end-date cutoff and UTC archive checked');
+
+const local = picks.map(slug => pages.find(page => page.slug === slug));
+const [nrf, mwc] = local;
+const gtc = { ...mwc, slug: 'nvidia-gtc-2027', eventName: 'NVIDIA GTC 2027', status: 'upcoming',
+  city: 'San Jose', timezone: 'America/Los_Angeles', startDate: '2027-03-15', endDate: '2027-03-18' };
+const rejected = [
+  { ...nrf, city: '   ' }, { ...mwc, startDate: '2027-03-02' }, { ...gtc, city: 'In person' },
+  { ...gtc, status: 'tbd' }, { ...gtc, status: 'unverified' }, { ...gtc, timezone: 'UTC' },
+  { ...gtc, city: 'Las Vegas' }, { ...gtc, eventName: 'Another event' }, { ...gtc, status: 'ended' },
+  { ...gtc, format: 'online' }, { ...gtc, slug: 'other' }, { ...gtc, endDate: '2027-03-19' },
+  { ...gtc, startTime: '2027-03-13T00:00:00Z', endTime: '2027-03-18T23:59:59Z' },
+];
+for (const page of rejected) assert.deepEqual(homepageLeads([page], now), []);
+for (let count = 0; count <= 3; count++) {
+  const eligible = [mwc, gtc, local[2]].slice(0, count);
+  const sample = [{ ...nrf, city: 'TBA' }, ...eligible.toReversed(), { ...gtc, slug: 'other' }];
+  assert.deepEqual(slugs(homepageLeads(sample, now)), slugs(eligible));
+  const cards = renderHomeShell([], sample, now).split('Featured 2027 conferences</h2>')[1]?.split('</ul>')[0] ?? '';
+  assert.deepEqual([...cards.matchAll(/href="\/events\/([^"]+)"/g)].map(match => match[1]), slugs(eligible));
+}
+console.log('PASS verified homepage | 0–3 matching leads, no padding, GTC eligible, invalid or mismatched detail excluded');

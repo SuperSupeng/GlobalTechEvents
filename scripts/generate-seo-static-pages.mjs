@@ -1,11 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { renderEventGuideDocument } from '../api/_lib/event-guide-html.ts';
+import { renderEventGuideDocument } from './event-guide-html.ts';
 import { ensureGuidesInExistingSitemap, indexableAuthorUrls, indexableGuideUrls, writeGuideStaticPages } from './generate-guide-static.mjs';
 import { validateCatalog, writeHubStaticPages } from './generate-hub-static.mjs';
 import { ensureShellsInExistingSitemap, indexableShellUrls, writeIndexableShells } from './generate-indexable-shells.mjs';
 import { indexableRecapUrls } from '../src/content/recaps/pages.ts';
-import { venueSchedule } from '../src/utils/eventSchedule.ts';
+import { guideTitles, normalizeEventTitle, venueSchedule } from '../src/utils/eventSchedule.ts';
 
 const SOURCE = path.resolve('src/data/seoEventPages.ts');
 const GENERATED_SOURCE = path.resolve('src/data/generatedSEOEventPages.json');
@@ -33,13 +33,6 @@ function loadManualPages() {
   const arrayLiteral = match[1];
   const factory = new Function(`return ${arrayLiteral};`);
   return factory();
-}
-
-function normalizeTitle(value) {
-  return String(value || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
 }
 
 function slugify(value) {
@@ -238,12 +231,32 @@ function buildGenericPage(event, slug, faqDates) {
   };
 }
 
+function sourceHost(value) {
+  try {
+    const url = new URL(value);
+    return /^https?:$/.test(url.protocol) ? url.hostname.replace(/^www\./, '') : '';
+  } catch {
+    return '';
+  }
+}
+
+function matchesIdentity(page, { event, fields }) {
+  const online = event.format === 'online';
+  const city = online ? 'Online' : event.location?.city;
+  const country = event.location?.country?.trim();
+  const host = sourceHost(event.links?.officialSite || event.links?.source);
+  return fields.startDate === page.startDate && fields.endDate === page.endDate
+    && online === (page.format === 'online')
+    && typeof city === 'string' && !!city.trim() && city.trim().toLowerCase() === page.city.trim().toLowerCase()
+    && (online || !country || country.toLowerCase() === page.country.trim().toLowerCase())
+    && !!host && host === sourceHost(page.officialUrl);
+}
+
 function mergePages(manualPages, events, baseline) {
   const manual = new Map(manualPages.map(page => [page.slug, page]));
   const known = new Map(baseline.map(page => [page.slug, page]));
   for (const page of manualPages) if (!known.has(page.slug)) known.set(page.slug, page);
-  // Reserve existing URLs before allocating suffixes. Once synced, stable IDs
-  // survive a title change. Legacy entries get a single deterministic match.
+  // Reserve all published URLs, including ones that fail to match.
   const usedSlugs = new Set(known.keys());
   const rows = events.map(event => ({ event, ...eventSchedule(event) }))
     .sort((a, b) => Date.parse(a.event.start_time) - Date.parse(b.event.start_time)
@@ -251,29 +264,29 @@ function mergePages(manualPages, events, baseline) {
   const byId = new Map(rows.map(row => [row.event.id, row]));
   const byTitle = new Map();
   for (const row of rows) {
-    const title = normalizeTitle(row.event.title);
+    const title = normalizeEventTitle(row.event.title);
     if (!byTitle.has(title)) byTitle.set(title, []);
     byTitle.get(title).push(row);
   }
   for (const page of known.values()) {
     if (!page.eventId) continue;
     const row = byId.get(page.eventId);
-    if (row) row.slug = page.slug;
+    // A stable ID can follow a renamed generic event, but it cannot rewrite
+    // the printed facts of a manual guide.
+    const copy = manual.get(page.slug);
+    if (!row) continue;
+    if (copy && (!guideTitles(copy).has(normalizeEventTitle(row.event.title)) || !matchesIdentity(copy, row))) continue;
+    row.slug = page.slug;
   }
   for (const page of known.values()) {
     if (page.eventId) continue;
-    const candidates = byTitle.get(normalizeTitle(page.eventName))?.filter(row => !row.slug) ?? [];
-    const row = candidates.find(item => item.fields.startDate === page.startDate) ?? candidates[0];
-    if (row) row.slug = page.slug;
-  }
-  // Short titles such as "NRF 2027" can match the manual URL exactly.
-  const matched = new Set(rows.map(row => row.slug));
-  for (const row of rows) {
-    const key = slugify(row.event.title);
-    if (!row.slug && manual.has(key) && !known.get(key).eventId && !matched.has(key)) {
-      row.slug = key;
-      matched.add(key);
-    }
+    const copy = manual.get(page.slug);
+    const titles = copy ? guideTitles(copy) : [normalizeEventTitle(page.eventName)];
+    const candidates = [...titles].flatMap(title => byTitle.get(title) ?? [])
+      .filter(row => !row.slug && matchesIdentity(copy ?? page, row));
+    // Ambiguous history fails validateCatalog before any writes. Unmatched
+    // manual guides retain their original copy and get no upstream fields.
+    if (candidates.length === 1) candidates[0].slug = page.slug;
   }
   const pages = rows.map(({ event, slug, faqDates, fields }) => {
     const key = slug ?? buildUniqueSlug(slugify(event.title), usedSlugs, event.id.slice(0, 8));
@@ -322,6 +335,12 @@ async function main() {
 function refreshCopy(saved, manual) {
   if (!manual) return saved;
   if (!saved.eventId) return manual;
+  if (!guideTitles(manual).has(normalizeEventTitle(saved.eventName))
+      || saved.startDate !== manual.startDate || saved.endDate !== manual.endDate
+      || saved.city !== manual.city || saved.country !== manual.country
+      || sourceHost(saved.officialUrl) !== sourceHost(manual.officialUrl)) {
+    throw new Error(`Conflicting manual facts for ${manual.slug}. Run a full sync before refreshing copy.`);
+  }
   const { eventId, startDate, endDate, startTime, endTime, timezone, status, isWholeDayPlaceholder } = saved;
   return { ...manual, eventId, startDate, endDate, startTime, endTime, timezone, status, isWholeDayPlaceholder };
 }

@@ -1,4 +1,5 @@
 import type { SEOEventPageData, SEOEventStop } from './seoEventPages';
+import { calendarRange } from '../utils/calendar.js';
 
 function placeName(city: string, country: string): string {
   const place = city.trim();
@@ -67,12 +68,13 @@ export function formatStopDate(stop: SEOEventStop): string {
 }
 
 function buildSingleEventJsonLd(page: SEOEventPageData) {
+  const { start, end } = calendarRange(page);
   return {
     '@context': 'https://schema.org',
     '@type': 'Event',
     name: page.eventName,
-    startDate: page.isWholeDayPlaceholder ? page.startDate : page.startTime ?? `${page.startDate}T09:00:00Z`,
-    endDate: page.isWholeDayPlaceholder ? page.endDate : page.endTime ?? `${page.endDate}T18:00:00Z`,
+    startDate: start,
+    endDate: end,
     eventAttendanceMode: attendanceMode(page.format),
     eventStatus: 'https://schema.org/EventScheduled',
     location:

@@ -7,7 +7,7 @@ import { useEvents, useLocations } from './hooks/useEvents';
 import { isIsolatedPreview, isPreviewDestination, previewNotice } from './config/preview';
 import { EventRows, HomeLead } from './components/EventRows';
 import './components/eventRows.css';
-import { featuredGuides, groupEventGuides, selectActiveEvents } from './utils/eventSchedule';
+import { featuredGuides, homepageLeads, selectActiveEvents } from './utils/eventSchedule';
 import Calendar from './components/Calendar';
 import WeekView from './components/WeekView';
 import ListView from './components/ListView';
@@ -200,8 +200,8 @@ const App: React.FC = () => {
     [events, now, tagFilter],
   );
 
-  const upcoming = useMemo(() => groupEventGuides(ALL_SEO_EVENT_PAGES, now).upcoming, [now]);
-  const picks = useMemo(() => featuredGuides(upcoming, now), [upcoming, now]);
+  const leads = useMemo(() => homepageLeads(ALL_SEO_EVENT_PAGES, now), [now]);
+  const picks = useMemo(() => featuredGuides(ALL_SEO_EVENT_PAGES, now), [now]);
 
   React.useEffect(() => {
     const previous = history.scrollRestoration;
@@ -378,7 +378,7 @@ const App: React.FC = () => {
           </div>
           <div className="next-events">
             <h2>Next on the calendar</h2>
-            {upcoming.length ? <EventRows items={upcoming.slice(0, 3)} compact /> : <p>No upcoming dates listed.</p>}
+            {leads.length ? <EventRows items={leads} compact /> : <p>No verified dates to feature right now.</p>}
           </div>
           <div className="hero-more">
             <button onClick={() => openWhatsApp('Hero Join WhatsApp', 'home')} className="flex items-center gap-2">

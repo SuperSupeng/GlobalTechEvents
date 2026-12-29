@@ -1,101 +1,111 @@
-import { TechEvent } from '../types';
-import { format } from 'date-fns';
+import type { TechEvent } from '../types';
+import type { SEOEventPageData } from '../data/seoEventPages';
+import { isWholeDayPlaceholder } from './eventSchedule.js';
 
-// 格式化日期为 iCalendar 格式
-const formatICalDate = (date: Date): string => {
-  return format(date, "yyyyMMdd'T'HHmmss'Z'");
-};
+type CalendarEvent = TechEvent | SEOEventPageData;
 
-// 生成 .ics 文件内容
-export const generateICS = (event: TechEvent): string => {
-  const startDate = new Date(event.startTime);
-  const endDate = new Date(event.endTime);
-  
-  const locationStr = event.location 
-    ? `${event.location.city}, ${event.location.country}`
-    : event.format === 'online' ? 'Online Event' : '';
-  
-  const icsContent = [
+// Printed dates (including the UTC sentinel pair) are inclusive. A timed
+// event retains the source offsets and instants, even across a venue midnight.
+export function calendarRange(event: CalendarEvent) {
+  const start = 'slug' in event ? event.startTime ?? event.startDate : event.startTime;
+  const end = 'slug' in event ? event.endTime ?? event.endDate : event.endTime;
+  const allDay = (start.length === 10 && end.length === 10)
+    || isWholeDayPlaceholder(start, end, event.timezone ?? 'UTC');
+  return allDay
+    ? { allDay, start: start.slice(0, 10), end: end.slice(0, 10) }
+    : { allDay, start, end };
+}
+
+function compact(value: string) {
+  return value.replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
+}
+
+// Only export formats use the exclusive day after the last printed day.
+function calendarExport(event: CalendarEvent) {
+  const range = calendarRange(event);
+  const start = range.allDay ? range.start : new Date(range.start).toISOString();
+  const endDate = new Date(range.end);
+  if (range.allDay) endDate.setUTCDate(endDate.getUTCDate() + 1);
+  const end = range.allDay ? endDate.toISOString().slice(0, 10) : endDate.toISOString();
+  const guide = 'slug' in event;
+  const title = guide ? event.eventName : event.title;
+  const summary = guide ? event.whyItMatters : event.summary;
+  const organizer = guide ? event.shortName : event.organizer.name;
+  const url = guide ? event.officialUrl : event.links.officialSite;
+  const place = guide ? event : event.location;
+  const location = event.format === 'online' ? 'Online Event'
+    : [place?.city, place?.country].filter(Boolean).join(', ');
+  const details = `${summary}\n\nOrganizer: ${organizer}\n\nMore info: ${url}`;
+  return { allDay: range.allDay, start, end, title, location, details, url };
+}
+
+function icsText(text: string) {
+  return text.replace(/[\\,;]/g, '\\$&').replace(/\r\n?|\n/g, '\\n');
+}
+
+export function generateICS(event: CalendarEvent): string {
+  const { allDay, start, end, title, location, details, url } = calendarExport(event);
+  const type = allDay ? ';VALUE=DATE' : '';
+  return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     'PRODID:-//GlobalTechEvents//Event Calendar//EN',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'BEGIN:VEVENT',
-    `DTSTART:${formatICalDate(startDate)}`,
-    `DTEND:${formatICalDate(endDate)}`,
-    `DTSTAMP:${formatICalDate(new Date())}`,
-    `SUMMARY:${event.title}`,
-    `DESCRIPTION:${event.summary}\\n\\nOrganizer: ${event.organizer.name}\\n\\nMore info: ${event.links.officialSite}`,
-    `LOCATION:${locationStr}`,
-    `URL:${event.links.officialSite}`,
-    `STATUS:CONFIRMED`,
-    `SEQUENCE:0`,
-    `UID:${event.id}@globaltechevents.com`,
+    `DTSTART${type}:${compact(start)}`,
+    `DTEND${type}:${compact(end)}`,
+    `DTSTAMP:${compact(new Date().toISOString())}`,
+    `SUMMARY:${icsText(title)}`,
+    `DESCRIPTION:${icsText(details)}`,
+    `LOCATION:${icsText(location)}`,
+    `URL:${url}`,
+    'STATUS:CONFIRMED',
+    'SEQUENCE:0',
+    `UID:${'slug' in event ? event.slug : event.id}@globaltechevents.com`,
     'END:VEVENT',
-    'END:VCALENDAR'
+    'END:VCALENDAR',
   ].join('\r\n');
-  
-  return icsContent;
-};
+}
 
-// 下载 .ics 文件
-export const downloadICS = (event: TechEvent): void => {
-  const icsContent = generateICS(event);
-  const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' });
+export function downloadICS(event: CalendarEvent): void {
+  const blob = new Blob([generateICS(event)], { type: 'text/calendar;charset=utf-8' });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(blob);
-  link.download = `${event.title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}.ics`;
+  const name = 'slug' in event ? event.slug : event.title.replace(/[^a-z0-9]/gi, '_').toLowerCase();
+  link.download = `${name}.ics`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
   URL.revokeObjectURL(link.href);
-};
+}
 
-// 生成 Google Calendar 链接
-export const getGoogleCalendarUrl = (event: TechEvent): string => {
-  const startDate = format(new Date(event.startTime), "yyyyMMdd'T'HHmmss'Z'");
-  const endDate = format(new Date(event.endTime), "yyyyMMdd'T'HHmmss'Z'");
-  
-  const locationStr = event.location 
-    ? `${event.location.city}, ${event.location.country}`
-    : event.format === 'online' ? 'Online Event' : '';
-  
+export function getGoogleCalendarUrl(event: CalendarEvent): string {
+  const { start, end, title, location, details } = calendarExport(event);
   const params = new URLSearchParams({
     action: 'TEMPLATE',
-    text: event.title,
-    dates: `${startDate}/${endDate}`,
-    details: `${event.summary}\n\nOrganizer: ${event.organizer.name}\n\nMore info: ${event.links.officialSite}`,
-    location: locationStr,
-    sprop: 'website:globaltechevents.com'
+    text: title,
+    dates: `${compact(start)}/${compact(end)}`,
+    details,
+    location,
+    sprop: 'website:globaltechevents.com',
   });
-  
-  return `https://calendar.google.com/calendar/render?${params.toString()}`;
-};
+  return `https://calendar.google.com/calendar/render?${params}`;
+}
 
-// 生成 Outlook 链接
-export const getOutlookUrl = (event: TechEvent): string => {
-  const startDate = new Date(event.startTime).toISOString();
-  const endDate = new Date(event.endTime).toISOString();
-  
-  const locationStr = event.location 
-    ? `${event.location.city}, ${event.location.country}`
-    : event.format === 'online' ? 'Online Event' : '';
-  
+export function getOutlookUrl(event: TechEvent): string {
+  const { allDay, start, end, title, location, details } = calendarExport(event);
   const params = new URLSearchParams({
     path: '/calendar/action/compose',
     rru: 'addevent',
-    subject: event.title,
-    startdt: startDate,
-    enddt: endDate,
-    body: `${event.summary}\n\nOrganizer: ${event.organizer.name}\n\nMore info: ${event.links.officialSite}`,
-    location: locationStr
+    subject: title,
+    startdt: start,
+    enddt: end,
+    ...(allDay && { allday: 'true' }),
+    body: details,
+    location,
   });
-  
-  return `https://outlook.live.com/calendar/0/deeplink/compose?${params.toString()}`;
-};
+  return `https://outlook.live.com/calendar/0/deeplink/compose?${params}`;
+}
 
-// 生成 Apple Calendar 链接（使用 .ics 下载）
-export const addToAppleCalendar = (event: TechEvent): void => {
-  downloadICS(event);
-};
+export const addToAppleCalendar = downloadICS;

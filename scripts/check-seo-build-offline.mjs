@@ -21,13 +21,15 @@ const stale = [
   'slush-2026', 'aws-reinvent-2026', 'west-tech-fest-2026', 'gitex-global-2026',
   'expand-north-star-2026', 'comeup-2026', 'huddle-global-2026', 'waic-up-2027',
 ];
-const history = baseline.filter(page => !manual.some(item => item.slug === page.slug) && !stale.includes(page.slug));
+const generic = baseline.filter(page => !manual.some(item => item.slug === page.slug));
+const history = generic.filter(page => !stale.includes(page.slug));
+assert.equal(generic.length, 76);
 assert.equal(history.length, 68);
 function row(id, title, start, end, timezone = 'UTC', status = 'upcoming') {
   const guide = bySlug.get(id);
   const city = guide?.city ?? ({ 'ces-2027': 'Las Vegas', 'nvidia-gtc-2027': 'San Jose' })[id];
   return { id, title, status, timezone, tags: ['Featured'], format: guide?.format ?? 'offline',
-    location: { city, country: guide?.country }, links: { officialSite: guide?.officialUrl ?? 'https://example.invalid/' + id },
+    location: { city: city ?? 'Fixture City', country: guide?.country }, links: { officialSite: guide?.officialUrl ?? 'https://example.invalid/' + id },
     start_time: start + 'T00:00:00+00:00', end_time: end + 'T23:59:59+00:00' };
 }
 function historical(page, status) {
@@ -49,7 +51,7 @@ const rows = [
   ...Array.from({ length: 30 - examples.length }, (_, i) =>
     row('future-' + i, 'Future fixture ' + i, '2027-06-01', '2027-06-02')),
   ...['Same Name', 'Same Name', 'Same Name!', 'MWC Barcelona 2027'].map((name, i) =>
-    row('collision-' + i, name, '2026-04-01', '2026-04-03', 'UTC', 'ended')),
+    ({ ...row('collision-' + i, name, '2026-04-01', '2026-04-03', 'UTC', 'ended'), location: { city: 'City ' + i } })),
   ...Array.from({ length: 890 }, (_, i) =>
     row('padding-' + i, 'Archive fixture ' + i, '2026-02-01', '2026-02-02', 'UTC', 'ended')),
   { ...row('timed', 'Timed', '', '', 'America/New_York'), start_time: '2026-12-29T02:00:00Z',
@@ -61,7 +63,7 @@ const file = name => path.join(sandbox, name);
 const read = name => fs.readFileSync(file(name), 'utf8');
 const catalog = 'src/data/generatedSEOEventPages.json';
 const tokyo = rows.find(event => event.id === 'ai-summit-tokyo');
-const osaka = { ...tokyo, id: '000', location: { city: 'Osaka' }, links: { source: 'https://osaka.invalid' } };
+const osaka = { ...tokyo, id: '0000', location: { city: 'Osaka' }, links: { source: 'https://osaka.invalid' } };
 const seoul = { ...row('001', 'Stripe Sessions 2027', '2027-02-09', '2027-02-10', 'Asia/Seoul'),
   location: { city: 'Seoul' }, links: { officialSite: 'https://seoul.invalid' } };
 const changed = rows.map(event => event.id === 'ces-2027' ? { ...event, location: {} }
@@ -76,19 +78,47 @@ const shifted = new Map([
   ['tech-week-sf-2026', ['America/Los_Angeles', '2026-10-05T07:00:00Z', '2026-10-12T06:59:59Z', '2026-10-05', '2026-10-11']],
 ]);
 const batch = new Set(history.slice(0, 57).map(p => p.slug));
+const other = rows.filter(event => !generic.some(page => page.slug === event.id));
+const keep = n => [...other, ...generic.slice(0, n).map(page => historical(page, 'ended'))];
+const impostor = event => ({ ...event, location: osaka.location, links: osaka.links });
+const tech = rows.find(event => event.id === 'techgala-japan-2026');
+const legacy = rows.map(event => {
+  if (!shifted.has(event.id)) return event;
+  const [timezone, start_time, end_time] = shifted.get(event.id);
+  return { ...event, timezone, start_time, end_time, links: { source: event.links.officialSite } };
+});
+const shiftedTech = legacy.find(event => event.id === tech.id);
+const next = { ...tokyo, id: '2027', status: 'upcoming',
+  start_time: '2027-02-11T00:00:00Z', end_time: '2027-02-11T23:59:59Z' };
+const renamed = new Set(history.slice(0, 3).map(page => page.slug));
+const tweaks = rows.map(event => renamed.has(event.id) ? { ...event, title: event.title + ' updated' } : event);
 const variants = {
   missing: rows.filter(event => event !== tokyo),
   filtered: rows.filter(event => event.status !== 'ended'),
+  noEnded: rows.map(event => ({ ...event, status: 'upcoming' })),
   collapsed: rows.filter(event => !batch.has(event.id)),
-  mismatched: rows.map(event => batch.has(event.id) ? { ...event, links: osaka.links } : event),
-  legacy: rows.map(event => {
-    if (!shifted.has(event.id)) return event;
-    const [timezone, start_time, end_time] = shifted.get(event.id);
-    return { ...event, timezone, start_time, end_time, links: { source: event.links.officialSite } };
-  }),
-  replacement: rows.map(event => event === tokyo ? { ...tokyo, id: '2027',
-    start_time: '2027-02-11T00:00:00Z', end_time: '2027-02-11T23:59:59Z' } : event),
-  ambiguous: [...rows, { ...tokyo, id: 'duplicate' }],
+  keep38: keep(38), keep39: keep(39),
+  mix39: [...keep(38), impostor(historical(generic[38], 'ended'))],
+  mixYear: [...keep(38), { ...historical(generic[38], 'ended'), id: 'previous-year',
+    start_time: '2025-01-25T00:00:00Z', end_time: '2025-01-25T23:59:59Z' }],
+  fake39: [...other, ...generic.slice(0, 39).map(page => impostor(historical(page, 'ended')))],
+  conflict57: rows.map(event => batch.has(event.id) ? { ...event, links: osaka.links } : event),
+  legacy, twoClaims: legacy,
+  shift57: rows.map(event => batch.has(event.id) ? { ...event, timezone: 'Asia/Tokyo',
+    start_time: event.start_time.slice(0, 10) + 'T23:30:00Z', end_time: event.end_time.slice(0, 10) + 'T23:45:00Z' } : event),
+  replacement: rows.map(event => event === tokyo ? next : event),
+  next: [...rows, next],
+  two: [...rows, { ...tech, id: 'another-row' }],
+  twoshift: [...legacy, { ...shiftedTech, id: 'another-row' }],
+  clashshift: [...rows, { ...shiftedTech, id: 'another-row' }],
+  manualClaims: [...rows, { ...examples[1], id: 'other-nrf', title: bySlug.get('nrf-2027').eventName }],
+  idyear: rows.map(event => event === tech ? { ...event, start_time: '2027-01-26T00:00:00Z',
+    end_time: '2027-01-29T23:59:59Z', status: 'upcoming' } : event),
+  idformat: rows.map(event => event === tokyo ? { ...event, format: 'offline' } : event),
+  idmanual: rows.map(event => event.id === 'nrf-2027' ? { ...event, start_time: '2027-01-09T00:00:00Z' } : event),
+  boundClaims: [...tweaks, { ...tech, id: 'another-row' }],
+  tweaks,
+  shuffled: [...rows.filter((_, i) => i % 2), ...rows.filter((_, i) => !(i % 2))],
   wrongCity: rows.map(event => event === tokyo ? { ...tokyo, location: osaka.location } : event),
   wrongHost: rows.map(event => event === tokyo ? { ...tokyo, links: osaka.links } : event),
   wrongDay: rows.map(event => event === tokyo ? { ...tokyo,
@@ -259,7 +289,11 @@ try {
   await build('inverted', /invalid venue dates/);
   await build('invalid zone', /invalid venue dates/);
   await build('filtered', /upstream history incomplete/);
-  await build('collapsed', /upstream history incomplete/);
+  const coverage = { keep38: 38, mix39: 38, mixYear: 38, fake39: 0, collapsed: 19, conflict57: 19, noEnded: 76 };
+  for (const [label, count] of Object.entries(coverage)) {
+    await build(label, new RegExp('upstream history incomplete [(]' + count + '/76 verified[)]'));
+  }
+  for (const label of ['twoshift', 'clashshift', 'manualClaims']) await build(label, /duplicate edition|ambiguous edition/);
   const original = read(catalog);
   function resetCatalog() {
     fs.writeFileSync(file(catalog), original);
@@ -276,7 +310,10 @@ try {
   }
   fs.writeFileSync(file(catalog), JSON.stringify([...baseline, baseline[0]]));
   await build('duplicate slug', /duplicate slug/);
-  for (const label of ['missing', 'replacement', 'ambiguous', 'wrongCity', 'wrongHost', 'wrongDay', 'mismatched', 'legacy']) {
+  const second = { ...bySlug.get(tech.id), slug: 'other-techgala', startDate: '2026-01-27' };
+  fs.writeFileSync(file(catalog), JSON.stringify([...baseline, second]));
+  await build('twoClaims', /ambiguous edition/);
+  for (const label of ['missing', 'replacement', 'wrongCity', 'wrongHost', 'wrongDay', 'keep39', 'legacy', 'shift57', 'next']) {
     resetCatalog();
     await build(label);
     const pages = JSON.parse(read(catalog));
@@ -284,6 +321,21 @@ try {
     assert.equal(lookup.size, pages.length);
     assert.deepEqual(pages.filter(p => p.eventId).map(p => p.eventId).sort(), variants[label].map(e => e.id).sort());
     for (const slug of bySlug.keys()) assert.ok(lookup.has(slug), slug);
+    if (label === 'next') {
+      assert.equal(lookup.get(tokyo.id).eventId, tokyo.id);
+      assert.equal(lookup.get(tokyo.id + '-2').eventId, next.id);
+      continue;
+    }
+    if (label === 'shift57') {
+      const tomorrow = day => new Date(Date.parse(day) + 86400000).toISOString().slice(0, 10);
+      for (const slug of batch) {
+        const old = bySlug.get(slug);
+        const page = lookup.get(slug);
+        assert.deepEqual([page.eventId, page.startDate, page.endDate], [slug, tomorrow(old.startDate), tomorrow(old.endDate)]);
+        assert.ok(!lookup.has(slug + '-2'));
+      }
+      continue;
+    }
     if (label === 'legacy') {
       for (const [slug, [, start, end, from, to]] of shifted) {
         const p = lookup.get(slug);
@@ -296,24 +348,44 @@ try {
     const home = read('index.html');
     const sitemap = read('public/sitemap.xml');
     const archive = read('public/llms.txt').split('## Past')[1];
-    for (const slug of label === 'mismatched' ? batch : [tokyo.id]) {
+    const archived = label === 'keep39' ? generic.slice(39).map(page => page.slug) : [tokyo.id];
+    for (const slug of archived) {
       assert.deepEqual(lookup.get(slug), { ...bySlug.get(slug), status: 'ended' });
       assert.ok(past.has(slug));
       assert.ok(!home.includes('/events/' + slug + '"'));
       assert.ok(sitemap.includes('/events/' + slug + '</loc>'));
       assert.ok(archive.includes('/events/' + slug + '): Ended,'));
     }
-    if (label !== 'missing') assert.ok(lookup.get(tokyo.id + '-2')?.eventId);
-    if (label === 'ambiguous') assert.ok(lookup.get(tokyo.id + '-3')?.eventId);
+    if (label === 'keep39') {
+      for (const { slug } of generic.slice(0, 39)) assert.equal(lookup.get(slug).eventId, slug);
+    } else if (label !== 'missing') assert.ok(lookup.get(tokyo.id + '-2')?.eventId);
   }
-  console.log('PASS UTC prefix migration, 57 historical conflicts archived, pruned and ambiguous pages retain original identity');
+  console.log('PASS 57 UTC prefix migrations, 39/76 verified + 37 archived, distinct namesakes and missing pages');
   resetCatalog();
-  await build('complete');
+  await build('two', /duplicate edition/);
+  await build('resolvetwo');
   const first = verify();
-  await build('reordered');
-  assert.deepEqual(verify(), first);
-  console.log('PASS same names, normalized slug collisions and manual overlap retain stable identities on reversed input');
-  // Even an already attached ID must not drift out of sync with a manual FAQ.
+  assert.equal(first.get(tech.id), tech.id);
+  assert.deepEqual(fs.readdirSync(file('public/events')).filter(slug => slug.startsWith(tech.id)), [tech.id]);
+  for (const doc of ['public/events/index.html', 'public/sitemap.xml']) assert.ok(!read(doc).includes(tech.id + '-'));
+  const savedCatalog = read(catalog);
+  for (const label of ['idyear', 'wrongCity', 'wrongHost', 'wrongDay', 'idformat', 'idmanual']) {
+    await build(label, /bound ID conflicts/);
+  }
+  await build('boundClaims', /ambiguous edition/);
+  assert.equal(read(catalog), savedCatalog);
+  for (const label of ['reordered', 'shuffled', 'complete']) {
+    await build(label);
+    assert.equal(read(catalog), savedCatalog);
+  }
+  await build('tweaks');
+  assert.equal(rows.length, 1005);
+  const updated = JSON.parse(read(catalog));
+  assert.deepEqual(new Map(updated.map(p => [p.slug, p.eventId])), first);
+  for (const slug of renamed) assert.equal(updated.find(p => p.slug === slug).eventName, bySlug.get(slug).eventName + ' updated');
+  console.log('PASS single URL after recovery, stable reversed/shuffled/repeated sync, 1005 rows with 3 bound title updates');
+  // With no prior binding, a different date gets its own page alongside the manual FAQ.
+  resetCatalog();
   await build('changed');
   checkLeads(JSON.parse(read(catalog)), ['mwc-barcelona-2027', 'nvidia-gtc-2027', 'token2049-dubai-2027']);
   const nrf = bySlug.get('nrf-2027');

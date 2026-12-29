@@ -8,7 +8,8 @@ import path from 'node:path';
 const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'gte-seo-guard-'));
 const generator = new URL('./generate-seo-static-pages.mjs', import.meta.url).href;
 const row = { id: 'test-001', title: 'Synthetic conference', timezone: 'UTC',
-  start_time: '2027-02-12T09:00:00Z', end_time: '2027-02-12T10:00:00Z' };
+  start_time: '2027-02-12T09:00:00Z', end_time: '2027-02-12T10:00:00Z',
+  location: { city: 'Tokyo' }, links: { officialSite: 'https://example.invalid/' } };
 try {
   for (const file of ['src/data/seoEventPages.ts', 'src/data/generatedSEOEventPages.json', 'src/config/constants.ts', 'public/events']) {
     fs.cpSync(file, path.join(scratch, file), { recursive: true });
@@ -19,6 +20,9 @@ try {
     ['wrong range', [row], '1-1/1', /empty, partial or uncounted/],
     ['unknown count', [row], '0-0/*', /empty, partial or uncounted/],
     ['duplicate identity', [row, row], '0-1/2', /duplicate ID/],
+    ['duplicate new edition', [row, { ...row, id: 'test-002', title: 'Synthetic CONFERENCE!',
+      location: { city: ' tokyo ' }, links: { source: 'https://www.example.invalid/other' },
+      start_time: '2027-02-12T09:30:00Z' }], '0-1/2', /duplicate edition/],
     ['invalid timezone', [{ ...row, timezone: 'Unknown/City' }], '0-0/1', /invalid venue dates/],
     ['missing timezone', [{ ...row, timezone: null }], '0-0/1', /invalid venue dates/],
     ['inverted times', [{ ...row, start_time: row.end_time, end_time: row.start_time }], '0-0/1', /invalid venue dates/],
@@ -27,6 +31,7 @@ try {
   ]) {
     const test = `
       import fs from 'node:fs';
+      Date.now = () => Date.parse('2026-12-29T12:00:00Z');
       process.chdir(${JSON.stringify(scratch)});
       for (const method of ['mkdirSync', 'rmSync', 'writeFileSync']) {
         fs[method] = () => { throw Error('Unexpected write via ' + method); };
@@ -41,10 +46,11 @@ try {
       env: { ...process.env, VITE_SUPABASE_URL: 'http://127.0.0.1:1', VITE_SUPABASE_ANON_KEY: 'test', VITE_GTE_ISOLATED_PREVIEW: '0' },
     });
     assert.equal(result.status, 1, result.stderr);
+    assert.doesNotMatch(result.stderr, /Unexpected write/);
     const message = result.stderr.match(/SEO build stopped: .*No files changed\./)?.[0];
     assert.ok(message, result.stderr);
     assert.match(message, expected);
-    console.log(`PASS build:seo ${label} | exit 1 | ${message}`);
+    console.log(`PASS build:seo ${label} | exit 1 | 0 generator writes | ${message}`);
   }
 } finally {
   fs.rmSync(scratch, { recursive: true, force: true });

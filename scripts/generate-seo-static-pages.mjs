@@ -240,19 +240,25 @@ function sourceHost(value) {
   }
 }
 
-function matchesIdentity(page, { event, fields }, legacy = false) {
-  const online = event.format === 'online';
-  const city = online ? 'Online' : event.location?.city;
+function eventIdentity(event) {
+  const format = event.format || 'offline';
+  const city = format === 'online' ? 'online' : event.location?.city;
+  return { title: normalizeEventTitle(event.title), format,
+    city: typeof city === 'string' ? city.trim().toLowerCase() : '',
+    host: sourceHost(event.links?.officialSite || event.links?.source) };
+}
+
+function matchesIdentity(page, { event, fields, format, city, host }, legacy = false) {
+  const online = format === 'online';
   const country = event.location?.country?.trim();
-  const host = sourceHost(event.links?.officialSite || event.links?.source);
   const venueDates = fields.startDate === page.startDate && fields.endDate === page.endDate;
   // The original generator saved both timestamp prefixes, before venue projection.
   // Replay that exact conversion only for a historical, unbound generic page.
   const legacyDates = legacy && !page.startTime && !page.endTime && !fields.isWholeDayPlaceholder
     && page.startDate === event.start_time.slice(0, 10) && page.endDate === event.end_time.slice(0, 10)
-    && page.format === (event.format || 'offline') && (online || !!country);
-  return (venueDates || legacyDates) && online === (page.format === 'online')
-    && typeof city === 'string' && !!city.trim() && city.trim().toLowerCase() === page.city.trim().toLowerCase()
+    && (online || !!country);
+  return (venueDates || legacyDates) && format === page.format
+    && !!city && city === page.city.trim().toLowerCase()
     && (online || !country || country.toLowerCase() === page.country.trim().toLowerCase())
     && !!host && host === sourceHost(page.officialUrl);
 }
@@ -282,51 +288,51 @@ function mergePages(manualPages, events, baseline) {
   for (const page of manualPages) if (!known.has(page.slug)) known.set(page.slug, page);
   // Reserve all published URLs, including ones that fail to match.
   const usedSlugs = new Set(known.keys());
-  const rows = events.map(event => ({ event, ...eventSchedule(event) }))
+  const rows = events.map(event => ({ event, ...eventSchedule(event), ...eventIdentity(event) }))
     .sort((a, b) => Date.parse(a.event.start_time) - Date.parse(b.event.start_time)
       || a.event.id.localeCompare(b.event.id));
   const byId = new Map(rows.map(row => [row.event.id, row]));
   const byTitle = new Map();
+  const editions = new Set();
   for (const row of rows) {
-    const title = normalizeEventTitle(row.event.title);
+    const { title, fields, city, format, host } = row;
+    const key = JSON.stringify([title, fields.startDate, fields.endDate, city, format, host]);
+    if (editions.has(key)) {
+      throw new Error(`SEO build stopped: duplicate edition for ${row.event.id}. No files changed.`);
+    }
+    editions.add(key);
     if (!byTitle.has(title)) byTitle.set(title, []);
     byTitle.get(title).push(row);
   }
   for (const page of known.values()) {
-    if (!page.eventId) continue;
-    const row = byId.get(page.eventId);
-    // A stable ID can follow a renamed generic event, but it cannot rewrite
-    // the printed facts of a manual guide.
     const copy = manual.get(page.slug);
-    if (!row) continue;
-    if (copy && (!guideTitles(copy).has(normalizeEventTitle(row.event.title)) || !matchesIdentity(copy, row))) continue;
-    row.slug = page.slug;
-  }
-  const claims = new Map();
-  for (const page of known.values()) {
-    if (page.eventId) continue;
-    const copy = manual.get(page.slug);
-    const titles = copy ? guideTitles(copy) : [normalizeEventTitle(page.eventName)];
-    const candidates = [...titles].flatMap(title => byTitle.get(title) ?? [])
-      .filter(row => !row.slug && matchesIdentity(copy ?? page, row,
-        history.has(page) && guideStatus(row.fields, now) === 'ended'));
-    // Require a unique match in both directions, including when the two date
-    // representations could otherwise claim the same row for different pages.
+    const titles = guideTitles(copy ?? page);
+    const attached = byId.get(page.eventId);
+    // A generic title may change, but a bound ID cannot change editions or
+    // contradict the printed facts of a manual guide.
+    if (attached && (!matchesIdentity(page, attached)
+        || (copy && (!titles.has(attached.title) || !matchesIdentity(copy, attached))))) {
+      throw new Error(`SEO build stopped: bound ID conflicts with ${page.slug}. No files changed.`);
+    }
+    // Include already claimed rows so neither direction can hide competition.
+    const candidates = new Set([...titles].flatMap(title => byTitle.get(title) ?? [])
+      .filter(row => matchesIdentity(copy ?? page, row,
+        !page.eventId && history.has(page) && guideStatus(row.fields, now) === 'ended')));
+    if (attached) candidates.add(attached);
     for (const row of candidates) {
-      claims.set(row, candidates.length === 1 && !claims.has(row) ? page.slug : null);
+      if (candidates.size > 1 || row.slug || (page.eventId && row !== attached)) {
+        throw new Error(`SEO build stopped: ambiguous edition for ${page.slug}. No files changed.`);
+      }
+      row.slug = page.slug;
     }
   }
-  for (const [row, slug] of claims) if (slug) row.slug = slug;
   const bound = new Set(rows.map(row => row.slug));
   const archived = [...history].filter(page => !bound.has(page.slug));
+  const verifiedCount = history.size - archived.length;
+  if (history.size && (!rows.some(row => row.fields.status === 'ended') || verifiedCount * 2 <= history.size)) {
+    throw new Error(`SEO build stopped: upstream history incomplete (${verifiedCount}/${history.size} verified). No files changed.`);
+  }
   if (archived.length) {
-    // A name is evidence of catalog coverage only, never of identity. Refuse
-    // a filtered feed or the disappearance of most of the historical catalog.
-    const represented = [...history].filter(page => page.eventId ? byId.has(page.eventId)
-      : byTitle.get(normalizeEventTitle(page.eventName))?.some(row => guideStatus(row.fields, now) === 'ended'));
-    if (!rows.some(row => row.fields.status === 'ended') || represented.length * 2 <= history.size) {
-      throw new Error(`SEO build stopped: upstream history incomplete (${represented.length}/${history.size} represented). No files changed.`);
-    }
     console.log(`Preserving ${archived.length} unmatched published events in the archive.`);
   }
   const pages = rows.map(({ event, slug, faqDates, fields }) => {
